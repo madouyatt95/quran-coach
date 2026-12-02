@@ -81,3 +81,56 @@ it('exposes repetitions with settings closed and persists a direct adjustment',a
  const plus=repeat.querySelectorAll('button')[1];await act(async()=>plus.click());
  expect(JSON.parse(localStorage.getItem(HIFDH_SESSION_KEY)!).repeats).toBe(2);
 });
+
+it('applies half speed and restores it when resuming the session', async () => {
+ await mount();
+ await click('Réglages : vitesse, répétitions et phonétique');
+ await click('Vitesse 0,5×');
+ expect(host.querySelector('audio')!.playbackRate).toBe(0.5);
+ expect(JSON.parse(localStorage.getItem(HIFDH_SESSION_KEY)!).speed).toBe(0.5);
+ await act(async () => root.unmount());
+ useSettingsStore.setState({playbackSpeed:1});
+ root=createRoot(host);
+ await mount();
+ await click('Reprendre ma séance');
+ expect(host.querySelector('audio')!.playbackRate).toBe(0.5);
+ expect(host.querySelector('[aria-label="Vitesse 0,5×"]')?.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('alternates timed turns, increases speed and cancels a pending restart', async () => {
+ await mount();
+ await click('Réglages : vitesse, répétitions et phonétique');
+ const options = host.querySelectorAll<HTMLInputElement>('.hifdh-practice-options input');
+ await act(async () => { options[0].click(); options[1].click(); });
+ await click('Écouter le passage');
+ const audio = host.querySelector('audio')!;
+ expect(audio.playbackRate).toBe(.5);
+ vi.useFakeTimers();
+ try {
+  await act(async () => audio.dispatchEvent(new Event('playing')));
+  await act(async () => vi.advanceTimersByTime(600));
+  await act(async () => audio.dispatchEvent(new Event('waiting')));
+  await act(async () => vi.advanceTimersByTime(300));
+  await act(async () => audio.dispatchEvent(new Event('ended')));
+  const plays = m.play.mock.calls.length;
+  expect(host.querySelector('.hifdh-cadence')?.textContent).toContain('À mon tour');
+  await act(async () => vi.advanceTimersByTime(599));
+  expect(m.play).toHaveBeenCalledTimes(plays);
+  await act(async () => vi.advanceTimersByTime(1));
+  expect(m.play).toHaveBeenCalledTimes(plays + 1);
+  expect(audio.playbackRate).toBe(.75);
+  await act(async () => audio.dispatchEvent(new Event('playing')));
+  await act(async () => vi.advanceTimersByTime(300));
+  await act(async () => audio.dispatchEvent(new Event('ended')));
+  await act(async () => vi.advanceTimersByTime(300));
+  expect(audio.playbackRate).toBe(1);
+  await act(async () => audio.dispatchEvent(new Event('playing')));
+  await act(async () => vi.advanceTimersByTime(200));
+  await act(async () => audio.dispatchEvent(new Event('ended')));
+  await click('Arrêter l’alternance');
+  const stopped = m.play.mock.calls.length;
+  await act(async () => vi.advanceTimersByTime(1000));
+  expect(m.play).toHaveBeenCalledTimes(stopped);
+  expect(audio.src).toContain('/1001.mp3');
+ } finally { vi.useRealTimers(); }
+});

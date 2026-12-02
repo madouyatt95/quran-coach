@@ -10,6 +10,7 @@ const release={id:buildId(),builtAt:new Date().toISOString()};
 export default defineConfig({
   define:{__QC_RELEASE__:JSON.stringify(release)},
   server: { proxy: { '/book-audio/catalog': {target:'https://quran-coach-audio.madouyatt95.workers.dev',changeOrigin:true,rewrite:path=>path.replace('/book-audio',''),configure:proxy=>{proxy.on('proxyReq',request=>request.removeHeader('origin'));}}, '/verse-audio/': { target:'https://cdn.islamic.network',changeOrigin:true,rewrite:path=>path.replace('/verse-audio/','/quran/audio/') }, '/offline-audio/': { target: 'https://cdn.islamic.network', changeOrigin: true, rewrite: path => path.replace('/offline-audio/', '/quran/audio/128/ar.alafasy/') } } },
+  resolve: { alias: { 'onnxruntime-web/all': 'onnxruntime-web/wasm' } },
   worker: { format: 'es' },
   plugins: [
     {name:'release-info',generateBundle(){this.emitFile({type:'asset',fileName:'version.json',source:JSON.stringify(release)});}},

@@ -1,0 +1,29 @@
+.recall-page { color: var(--color-text-primary); max-width: 960px; margin: auto; padding: 14px clamp(12px, 3vw, 30px) 100px; }
+.recall-page h1 { font-size: clamp(26px, 5vw, 38px); margin: 14px 0; }
+.recall-back, .recall-credits a { color: var(--color-text-secondary); }
+.recall-back { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; }
+.recall-selector { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+.recall-selector label, .recall-console small, .recall-credits { color: var(--color-text-secondary); font-size: 13px; }
+.recall-selector input, .recall-selector select, .recall-page button { font: inherit; color: inherit; background: var(--color-bg-secondary); border: 1px solid var(--color-bg-tertiary); border-radius: 12px; }
+.recall-selector input, .recall-selector select { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 10px; min-height: 44px; color: var(--color-text-primary); }
+.recall-page button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 14px; cursor: pointer; }
+.recall-page button:disabled { opacity: .5; cursor: default; }
+.recall-page button:focus-visible, .recall-page a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.recall-page .recall-action { background: #ebdab0; color: #233a30; border-color: transparent; font-weight: 700; grid-column: 1 / -1; }
+.recall-sheet { display: grid; gap: 18px; margin: 0; padding: clamp(16px, 3vw, 28px); background: linear-gradient(145deg, #1d493f, #122f2c); border: 1px solid #547768; color: #fffaef; border-radius: 20px; }
+.recall-sheet header, .recall-sheet footer { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #d6e5dc; }
+.recall-sheet h2 { margin: 0; text-align: center; color: #e9d8aa; font: 32px/1.65 var(--font-arabic, serif); }
+.recall-sheet button { background: transparent; color: inherit; padding: 6px 12px; border-color: #63877a; }
+.recall-words { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 .28em; min-height: 80px; font: clamp(30px, 6vw, 45px)/2 var(--font-arabic, serif); }
+.recall-words .is-hint { color: #f5ce75; text-decoration: underline dotted; text-underline-offset: .17em; }
+.recall-mask { display: inline-block; width: 1.2em; height: .3em; margin-block: .45em; background: #9ebcaf66; border-radius: .2em; }
+.recall-console { display: grid; gap: 10px; margin: 14px 0; padding: 16px; background: var(--color-bg-secondary); border-radius: 16px; }
+.recall-console p, .recall-console h2 { margin: 0; }
+.recall-toggle { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.recall-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.recall-review { border-top: 1px solid var(--color-bg-tertiary); padding-block: 10px; }
+.recall-review p { padding-block: 4px; }
+.recall-review b { font: 24px/1.7 var(--font-arabic, serif); margin-inline-end: 8px; }
+.recall-credits { display: block; margin-top: 20px; }
+.recall-clip-status { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; }
+.recall-review button { margin:2px; }

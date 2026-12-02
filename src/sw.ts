@@ -20,6 +20,12 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { deny
 
 // Optional packs: only explicitly downloaded files are stored in these caches.
 registerRoute(({url}) => url.origin === self.location.origin && url.pathname.startsWith('/tilawa/v1/'), async ({request}) => (await (await caches.open('quran-coach-tilawa-v1')).match(request)) || fetch(request));
+// The engine verifies and caches model/reference bytes itself. Keep the small reading
+// texts and the version-matched runtime available on subsequent offline sessions.
+registerRoute(({url}) => url.origin === self.location.origin && (
+    /^\/tilawa\/v2\/reference\/surah-\d+\.json$/.test(url.pathname)
+    || url.pathname.startsWith('/tilawa/v2/runtime/')
+), new CacheFirst({cacheName:'quran-coach-hifdh-v2-runtime'}));
 registerRoute(({url}) => url.origin === 'https://api.alquran.cloud', async ({request,event}) => {
     const packed = await (await caches.open('quran-coach-journeys-v1')).match(request) || await (await caches.open('quran-coach-content-v1')).match(request);
     if (packed) return packed;

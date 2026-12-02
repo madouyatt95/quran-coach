@@ -89,6 +89,7 @@ const SimilarPassagesPage = lazy(() => import('./pages/SimilarPassagesPage').the
 const VoiceSearchPage = lazy(() => import('./pages/VoiceSearchPage').then(m => ({ default: m.VoiceSearchPage })));
 
 const ExplorePage = lazy(() => import('./pages/ExplorePage').then(m => ({ default: m.ExplorePage })));
+const HifdhRecallPage = lazy(() => import('./pages/HifdhRecallPage'));
 const MemorizationTestPage = lazy(() => import('./pages/MemorizationTestPage').then(m => ({ default: m.MemorizationTestPage })));
 
 // Minimal loading fallback
@@ -243,6 +244,7 @@ function AppContent() {
             <Route path="/passage" element={<PassagePage />} />
             <Route path="/similar-passages" element={<SimilarPassagesPage />} />
             <Route path="/voice-search" element={<VoiceSearchPage />} />
+            <Route path="/hifdh/recall" element={<HifdhRecallPage />} />
             <Route path="/hifdh" element={<HifdhPage />} />
 
             <Route path="/settings" element={<SettingsPage />} />

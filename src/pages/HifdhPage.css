@@ -2491,3 +2491,9 @@
 
 .verse-studio{margin:.4rem 0;padding:.6rem;border:1px solid #8886;border-radius:.75rem}
 .verse-studio summary{cursor:pointer}.verse-studio .pupitre-study-actions button{min-height:44px}
+
+.hifdh-practice-options { display:grid; gap:.3rem; padding:.25rem .5rem; }
+.hifdh-practice-options label { display:flex; gap:.6rem; align-items:center; min-height:44px; }
+.hifdh-cadence, .hifdh-pupitre-practice small { padding:.3rem .6rem; color:var(--color-text-secondary); font-variant-numeric:tabular-nums; }
+.hifdh-pupitre-practice nav { display:flex; gap:.5rem; margin:.4rem 0 .8rem; }
+.hifdh-pupitre-practice button { flex:1; min-height:44px; border:1px solid var(--color-bg-tertiary); border-radius:12px; color:inherit; background:var(--color-bg-secondary); }

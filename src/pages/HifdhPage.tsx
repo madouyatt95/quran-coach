@@ -1,3 +1,4 @@
+import {useRepeatTurn} from '../components/Hifdh/useRepeatTurn';
 import {VerseStudio} from '../components/Hifdh/VerseStudio';
 import {profileStorage} from '../lib/profileStorage';
 import {usePageState} from '../hooks/usePageState';
@@ -72,6 +73,7 @@ export function HifdhPage() {
     const handledResume = useRef('');
     const [audioError,setAudioError] = useState('');
     const playIntent = useRef(false);
+    const exampleOnce = useRef(false);
     const playbackRequest = useRef(0);
     const passageGeneration = useRef(0);
     const [sessionSaved,setSessionSaved] = useState(true);
@@ -133,6 +135,13 @@ export function HifdhPage() {
     const [isLooping, setIsLooping] = useState(false);
     const [currentRepeat, setCurrentRepeat] = useState(1);
     const [maxRepeats, setMaxRepeats] = useState(1);
+    const [alternate, setAlternate] = useState(false);
+    const [progressive, setProgressive] = useState(false);
+    const turn = useRepeatTurn();
+    const {clear: clearTurn, complete: finishTurn} = turn;
+    const rate = progressive && step === 'listen' ? [0.5, 0.75, 1][Math.min(2, currentRepeat - 1)] : playbackSpeed;
+    const cadence = 'Écoute ' + currentRepeat + ' sur ' + maxRepeats + ' · ' + rate.toLocaleString('fr-FR') + '×';
+    useEffect(() => { clearTurn(); }, [clearTurn, selectedSurah, startAyah, endAyah, view, step, selectionStart, selectionEnd, reloadPassage]);
 
     // Seeking state for cross-audio transitions
     const [seekOnLoad, setSeekOnLoad] = useState<number | null>(null);
@@ -233,7 +242,8 @@ export function HifdhPage() {
     const resumeSession = () => {
         if(!savedSession)return;
         resumeAyah.current=savedSession.ayah;
-        setPlaybackSpeed(savedSession.speed);setMaxRepeats(savedSession.repeats);setShowPhonetics(savedSession.phonetics);setSingleVerseMode(savedSession.focus);
+        setAlternate(savedSession.alternate === true);setProgressive(savedSession.progressive === true);
+        setPlaybackSpeed(savedSession.speed);setMaxRepeats(savedSession.progressive ? 3 : savedSession.repeats);setShowPhonetics(savedSession.phonetics);setSingleVerseMode(savedSession.focus);
         setQueue([]);openPassage({surah:savedSession.surah,start:savedSession.start,end:savedSession.end},savedSession.step);
     };
     useEffect(() => {
@@ -255,9 +265,9 @@ export function HifdhPage() {
     }, [location.key, resumeMode]);
     useEffect(()=>{
         if(!sessionTouched.current || !currentAyah || currentAyah.surah!==selectedSurah || currentAyah.numberInSurah<startAyah || currentAyah.numberInSurah>endAyah)return;
-        try{const session={surah:selectedSurah,start:startAyah,end:endAyah,ayah:currentAyah.numberInSurah,speed:playbackSpeed,repeats:maxRepeats,phonetics:showPhonetics,focus:singleVerseMode,step,updatedAt:Date.now()};saveHifdhSession(profileStorage,session);setSavedSession(session);setSessionSaved(true);}
+        try{const session={surah:selectedSurah,start:startAyah,end:endAyah,ayah:currentAyah.numberInSurah,speed:playbackSpeed,repeats:maxRepeats,alternate,progressive,phonetics:showPhonetics,focus:singleVerseMode,step,updatedAt:Date.now()};saveHifdhSession(profileStorage,session);setSavedSession(session);setSessionSaved(true);}
         catch{setSessionSaved(false);}
-    },[selectedSurah,startAyah,endAyah,currentAyah,playbackSpeed,maxRepeats,showPhonetics,singleVerseMode,step,isPlaying]);
+    },[selectedSurah,startAyah,endAyah,currentAyah,playbackSpeed,maxRepeats,alternate,progressive,showPhonetics,singleVerseMode,step,isPlaying]);
 
     // Update max ayahs when surah changes
     useEffect(() => {
@@ -318,13 +328,17 @@ export function HifdhPage() {
         catch{if(request!==playbackRequest.current)return;playIntent.current=false;setIsPlaying(false);setAudioError('Lecture audio indisponible. Réessayez avec le bouton Écouter.');}
     },[]);
     const stopPlayback = useCallback(()=>{
+        exampleOnce.current = false; clearTurn();
         playIntent.current=false;++playbackRequest.current;audioRef.current?.pause();setIsPlaying(false);
-    },[]);
+    },[clearTurn]);
     useEffect(()=>{const audio=audioRef.current;return ()=>{playIntent.current=false;++playbackRequest.current;audio?.pause();};},[]);
 
     const wordStudy = useHifdhWordStudy(`${selectedSurah}:${startAyah}:${endAyah}:${view}:${step}:${journeyActive}:${isWordSelectionMode}`, () => {
         stopPlayback(); setPokeEndTime(null); void coach.stopCoachListening();
     }, wordStudyHost);
+
+    const effectiveRate = useRef(rate);
+    useEffect(() => { effectiveRate.current = rate; if (audioRef.current) audioRef.current.playbackRate = rate; }, [rate]);
 
     // Load audio and fetch current timings
     useEffect(() => {
@@ -362,7 +376,7 @@ export function HifdhPage() {
                 }
             }
 
-            audio.playbackRate = playbackSpeed;
+            audio.playbackRate = effectiveRate.current;
             setActiveWordIndex(-1);
 
             let cancelled = false;
@@ -376,7 +390,7 @@ export function HifdhPage() {
                 audio.removeEventListener('loadedmetadata', handleMetadata);
             };
         }
-    }, [ayahs, currentAyahIndex, playbackSpeed, selectedSurah, seekOnLoad, safePlay]);
+    }, [ayahs, currentAyahIndex, selectedSurah, seekOnLoad, safePlay]);
 
     // Pre-fetch all timings in the selected range for cross-verse loops
     useEffect(() => {
@@ -402,6 +416,7 @@ export function HifdhPage() {
 
     // Handle Word Selection for Loop or Coach Initiation
     const handleWordClick = (aIdx: number, wIdx: number) => {
+        clearTurn();
         setPokeEndTime(null);
 
         // Coach Initiation Logic
@@ -625,7 +640,7 @@ export function HifdhPage() {
     const handlePlayPause = () => {
         sessionTouched.current=true;setPokeEndTime(null);
         if(!currentAyah)return;
-        if(isPlaying){stopPlayback();return;}
+        if(isPlaying || turn.waiting){stopPlayback();return;}
         if(selectedTimeRange && audioRef.current){
             playIntent.current=true;
             if(currentAyahIndex!==selectedTimeRange.startAyahIdx){setCurrentAyahIndex(selectedTimeRange.startAyahIdx);setSeekOnLoad(selectedTimeRange.start);return;}
@@ -633,6 +648,21 @@ export function HifdhPage() {
         }
         void safePlay();
     };
+
+    function replayPassage() {
+        stopPlayback(); void coach.stopCoachListening();
+        exampleOnce.current = step === 'recite';
+        if (exampleOnce.current) coach.setDuoPhase('waiting');
+        else { coach.selectCoachMode(null); setCurrentRepeat(1); }
+        setPokeEndTime(null);
+        playIntent.current = true;
+        if (selectedTimeRange && currentAyahIndex !== selectedTimeRange.startAyahIdx) {
+            setCurrentAyahIndex(selectedTimeRange.startAyahIdx); setSeekOnLoad(selectedTimeRange.start);
+        } else if (audioRef.current) {
+            audioRef.current.currentTime = selectedTimeRange?.start ?? 0;
+            void safePlay();
+        }
+    }
 
     const handleNext = useCallback(() => {
         setPokeEndTime(null);
@@ -658,18 +688,27 @@ export function HifdhPage() {
         if (completedVerse && !selectedTimeRange)
             useListeningEvidenceStore.getState().recordVerse(completedVerse.surah, completedVerse.numberInSurah, 'memorisation');
 
-        if (currentRepeat < maxRepeats) {
-            setCurrentRepeat(prev => prev + 1);
-            if (audioRef.current) {
-                audioRef.current.currentTime = selectedTimeRange ? selectedTimeRange.start : 0;
-                void safePlay();
-            }
-        } else if(currentAyahIndex===ayahs.length-1 && isLooping && ayahs.length===1){
-            if(audioRef.current)audioRef.current.currentTime=0;setCurrentRepeat(1);void safePlay();
-        } else {
-            handleNext();
+        if (selectedTimeRange && currentAyahIndex < selectedTimeRange.endAyahIdx) {
+            setCurrentAyahIndex(i => i + 1);
+            setSeekOnLoad(0);
+            return;
         }
-    }, [currentRepeat, maxRepeats, handleNext, selectedTimeRange, handleCoachReciterFinished, currentAyahIndex, ayahs, isLooping, safePlay]);
+        if (exampleOnce.current) { stopPlayback(); return; }
+        finishTurn(alternate && step === 'listen', () => {
+            if (currentRepeat < maxRepeats || isLooping && (selectedTimeRange || ayahs.length === 1)) {
+                setCurrentRepeat(currentRepeat < maxRepeats ? currentRepeat + 1 : 1);
+                playIntent.current = true;
+                if (selectedTimeRange) {
+                    setCurrentAyahIndex(selectedTimeRange.startAyahIdx);
+                    setSeekOnLoad(selectedTimeRange.start);
+                } else if (audioRef.current) {
+                    audioRef.current.currentTime = 0;
+                    void safePlay();
+                }
+            } else if (selectedTimeRange) { stopPlayback(); setCurrentRepeat(1); }
+            else handleNext();
+        });
+    }, [currentRepeat, maxRepeats, handleNext, selectedTimeRange, handleCoachReciterFinished, currentAyahIndex, ayahs, isLooping, safePlay, stopPlayback, finishTurn, alternate, step]);
 
     useEffect(() => {
         const audio = audioRef.current;
@@ -717,19 +756,9 @@ export function HifdhPage() {
                         return;
                     }
 
-                    if (currentRepeat < maxRepeats) {
-                        setCurrentRepeat(prev => prev + 1);
-
-                        audio.pause(); // Prevent another animation frame from advancing twice.
-                        // Restart at start position
-                        setCurrentAyahIndex(selectedTimeRange.startAyahIdx);
-                        setSeekOnLoad(selectedTimeRange.start);
-                        return;
-                    } else {
-                        stopPlayback();
-                        setCurrentRepeat(1);
-                        return;
-                    }
+                    audio.pause();
+                    handleAudioEnded();
+                    return;
                 } else if (!isFinalVerseInRange && audio.currentTime >= (audio.duration - margin)) {
                     audio.pause();
                     // Navigate to next ayah normally within the range
@@ -795,7 +824,7 @@ export function HifdhPage() {
             audio.removeEventListener('pause', stopRAF);
             audio.removeEventListener('loadedmetadata', updateDuration);
         };
-    }, [wordTimings, selectedTimeRange, isPlaying, currentRepeat, maxRepeats, pokeEndTime, currentAyahIndex, seekOnLoad, handleCoachReciterFinished, stopPlayback]);
+    }, [wordTimings, selectedTimeRange, isPlaying, currentRepeat, maxRepeats, pokeEndTime, currentAyahIndex, seekOnLoad, handleCoachReciterFinished, stopPlayback, handleAudioEnded]);
 
     const formatTime = (time: number) => {
         const mins = Math.floor(time / 60);
@@ -941,7 +970,8 @@ export function HifdhPage() {
                     ref={audioRef}
                     onEnded={handleAudioEnded}
                     onPlay={()=>setIsPlaying(true)}
-                    onPause={()=>setIsPlaying(false)}
+                    onPlaying={turn.playing} onWaiting={turn.pause} onSeeking={turn.pause}
+                    onPause={()=>{turn.pause();setIsPlaying(false);}}
                     onError={()=>{stopPlayback();setAudioError('Impossible de charger cet audio. Réessayez avec Écouter.');}}
                 />
 
@@ -1055,7 +1085,7 @@ export function HifdhPage() {
                                                                 setActiveMenu(null);
                                                                 // Bookmark (sauvegarde locale dans un 1er temps)
                                                                 profileStorage.setItem('hifdh-bookmark', JSON.stringify({ surah: selectedSurah, ayah: ayah.numberInSurah }));
-                                                                const saved={surah:selectedSurah,start:startAyah,end:endAyah,ayah:ayah.numberInSurah,speed:playbackSpeed,repeats:maxRepeats,phonetics:showPhonetics,focus:singleVerseMode,step,updatedAt:Date.now()};
+                                                                const saved={surah:selectedSurah,start:startAyah,end:endAyah,ayah:ayah.numberInSurah,speed:playbackSpeed,repeats:maxRepeats,alternate,progressive,phonetics:showPhonetics,focus:singleVerseMode,step,updatedAt:Date.now()};
                                                                 saveHifdhSession(profileStorage,saved);setSavedSession(saved);
                                                                 alert(`Verset ${selectedSurah}:${ayah.numberInSurah} mis en favori !`);
                                                             }}
@@ -1125,10 +1155,38 @@ export function HifdhPage() {
                     {/* Phonetics Display moved per card */}
                 </div>
 
-            </PupitreTop><PupitreBottom aria-label="Récitation, répétitions et bilan"><div ref={wordStudyHost}/>{currentAyah&&!journeyActive&&view==='training'&&<VerseStudio key={currentAyah.number} ayah={currentAyah} observations={Object.entries(coach.coachMistakes||{}).filter(([key])=>key.startsWith(currentAyahIndex+'-'))} dismiss={coach.dismissCoachMistake} stopMain={()=>{stopPlayback();void coach.stopCoachListening();}} reference={getAudioUrl(HIFDH_RECITER,currentAyah.number)}/>}<PupitreOnly><nav className="pupitre-study-actions" aria-label="Étapes de mémorisation">{(['listen','recite','review'] as const).map((value,i)=><button key={value} aria-pressed={step===value} onClick={()=>{stopPlayback();void coach.stopCoachListening();setStep(value);}}>{['Écouter','Réciter','Bilan'][i]}</button>)}</nav><div className="pupitre-study-actions"><button aria-pressed={coach.blindMode} onClick={()=>{if(!coach.isCoachMode)coach.selectCoachMode('magic_reveal');else coach.toggleBlindMode();}}>Masquer / afficher le passage</button><button disabled={!coach.blindMode} onClick={()=>{const a=ayahs[currentAyahIndex];if(!a)return;const words=recitationWords(a.text);const next=words.findIndex((_,i)=>coach.wordStates.get(`${currentAyahIndex}-${i}`)!=='correct'&&!revealedHints.has(`${selectedSurah}:${a.numberInSurah}:${i}`));if(next>=0)setRevealedHints(old=>new Set([...old,`${selectedSurah}:${a.numberInSurah}:${next}`]));}}>Révéler le prochain mot</button></div></PupitreOnly>
+            </PupitreTop><PupitreBottom aria-label="Récitation, répétitions et bilan"><PupitreOnly><div className="hifdh-pupitre-practice">
+                <small>{cadence}{turn.waiting ? ' · À mon tour' : ''}</small>
+                <nav aria-label="Commandes de l’exercice">
+                {step === 'listen' ? <>
+                    <button disabled={!currentAyah} onClick={replayPassage}>Rejouer</button>
+                    <button disabled={!currentAyah} onClick={() => { stopPlayback(); coach.selectCoachMode('magic_reveal'); setStep('recite'); }}>À mon tour</button>
+                    <button disabled={currentAyahIndex >= ayahs.length - 1} onClick={() => {stopPlayback(); handleNext();}}>Suivant</button>
+                </> : step === 'recite' ? <>
+                    <button disabled={!currentAyah} onClick={() => {
+                        if (!coach.isCoachMode) coach.selectCoachMode('magic_reveal');
+                        else if (!coach.blindMode) coach.toggleBlindMode();
+                        const n = recitationWords(currentAyah.text).findIndex((_, i) => coach.wordStates.get(currentAyahIndex + '-' + i) !== 'correct' && !revealedHints.has(selectedSurah + ':' + currentAyah.numberInSurah + ':' + i));
+                        if (n >= 0) setRevealedHints(old => new Set([...old, selectedSurah + ':' + currentAyah.numberInSurah + ':' + n]));
+                    }}>Un indice</button>
+                    <button disabled={!currentAyah} onClick={replayPassage}>Réécouter</button>
+                    <button onClick={() => { stopPlayback(); void coach.stopCoachListening(); setStep('review'); }}>Terminer</button>
+                </> : <button onClick={() => setStep('listen')}>Reprendre l’écoute</button>}
+                </nav>
+                {step === 'recite' && <button aria-pressed={coach.blindMode} onClick={() => {
+                    if (!coach.isCoachMode) coach.selectCoachMode('magic_reveal'); else coach.toggleBlindMode();
+                }}>{coach.blindMode ? 'Afficher le passage' : 'Masquer le passage'}</button>}
+                </div></PupitreOnly><div ref={wordStudyHost}/>{currentAyah&&!journeyActive&&view==='training'&&<VerseStudio key={currentAyah.number} ayah={currentAyah} observations={Object.entries(coach.coachMistakes||{}).filter(([key])=>key.startsWith(currentAyahIndex+'-'))} dismiss={coach.dismissCoachMistake} stopMain={()=>{stopPlayback();void coach.stopCoachListening();}} reference={getAudioUrl(HIFDH_RECITER,currentAyah.number)}/>}
             <div className="hifdh-command-dock" role="region" aria-label="Lecteur flottant de mémorisation">
             <section id="hifdh-floating-settings" className="hifdh-dock-settings" hidden={!settingsOpen} onClickCapture={()=>{sessionTouched.current=true;}}>
                 <h2>Réglages de lecture</h2>
+                <div className="hifdh-practice-options">
+                    <label><input type="checkbox" checked={alternate} onChange={e => { stopPlayback(); setAlternate(e.target.checked); }}/> À mon tour après chaque écoute</label>
+                    <label><input type="checkbox" checked={progressive} onChange={e => {
+                        stopPlayback(); setProgressive(e.target.checked); setCurrentRepeat(1);
+                        if (e.target.checked) setMaxRepeats(3);
+                    }}/> Accélérer sur trois écoutes · 0,5× → 0,75× → 1×</label>
+                </div>
             <div className="hifdh-footer-controls">
                 <div className="hifdh-control-group">
                     <button
@@ -1141,13 +1199,13 @@ export function HifdhPage() {
                         <span>{t('hifdh.phonetics', 'Phonétique')}</span>
                     </button>
                     <div className="hifdh-speed-row">
-                        {PLAYBACK_SPEEDS.filter(s => s >= 0.75).map(speed => (
+                        {PLAYBACK_SPEEDS.map(speed => (
                             <button
                                 key={speed}
-                                className={playbackSpeed === speed ? 'active' : ''}
-                                aria-label={`Vitesse ${speed}×`} aria-pressed={playbackSpeed === speed}
-                                onClick={() => setPlaybackSpeed(speed)}
-                            >{speed}x</button>
+                                className={rate === speed ? 'active' : ''}
+                                aria-label={`Vitesse ${speed.toLocaleString('fr-FR')}×`} aria-pressed={rate === speed}
+                                onClick={() => { stopPlayback(); setProgressive(false); setPlaybackSpeed(speed); }}
+                            >{speed.toLocaleString('fr-FR')}×</button>
                         ))}
                     </div>
                 </div>
@@ -1198,10 +1256,11 @@ export function HifdhPage() {
             />}
                     </div>
             </section>
+            {step === 'listen' && (progressive || alternate) && <div className="hifdh-cadence" role="status">{turn.waiting ? 'À mon tour · ' : ''}{cadence}</div>}
             <div className="hifdh-dock-main">
             <section className="hifdh-guided-action">
 
-                <button className="hifdh-primary" aria-label={step==='listen'?(isPlaying?'Mettre en pause':'Écouter le passage'):step==='recite'?(coach.isListening?'Terminer ma récitation':'Commencer ma récitation'):'Voir mon bilan et mes révisions'} disabled={!currentAyah} onClick={()=>{
+                <button className="hifdh-primary" aria-label={step==='listen'?(turn.waiting?'Arrêter l’alternance':isPlaying?'Mettre en pause':'Écouter le passage'):step==='recite'?(coach.isListening?'Terminer ma récitation':'Commencer ma récitation'):'Voir mon bilan et mes révisions'} disabled={!currentAyah} onClick={()=>{
                     sessionTouched.current=true;
                     if(step==='listen'){if(coach.isCoachMode)coach.selectCoachMode(null);handlePlayPause();}
                     else if(step==='recite'){
@@ -1209,13 +1268,13 @@ export function HifdhPage() {
                         if(coach.isListening || coach.isStarting){void coach.stopCoachListening();setStep('review');}
                         else{if(!coach.isCoachMode)coach.selectCoachMode('solo');coach.setDuoPhase('student');void coach.startCoachListening(currentAyahIndex);}
                     } else {stopPlayback();void coach.stopCoachListening();document.getElementById('hifdh-review-summary')?.scrollIntoView({behavior:'smooth',block:'start'});}
-                }}>{step==='recite' ? <Mic size={18}/> : step==='listen' ? (isPlaying ? <Pause size={18}/> : <Play size={18}/>) : <BookOpen size={18}/>} <span className="hifdh-dock-action-label">{step==='listen'?(isPlaying?'Pause':'Écouter'):step==='recite'?(coach.isStarting?'Annuler':coach.isListening?'Terminer':'Réciter'):'Mon bilan'}</span></button>
+                }}>{step==='recite' ? <Mic size={18}/> : step==='listen' ? (isPlaying ? <Pause size={18}/> : <Play size={18}/>) : <BookOpen size={18}/>} <span className="hifdh-dock-action-label">{step==='listen'?(turn.waiting?'Arrêter':isPlaying?'Pause':'Écouter'):step==='recite'?(coach.isStarting?'Annuler':coach.isListening?'Terminer':'Réciter'):'Mon bilan'}</span></button>
 
             </section>
                 <div className="hifdh-repeat-control">
-                    <button aria-label="Diminuer les répétitions" disabled={maxRepeats <= 1} onClick={() => { sessionTouched.current = true; const next = Math.max(1, maxRepeats - 1); setMaxRepeats(next); setCurrentRepeat(value => Math.min(value, next)); }}><Minus size={16} /></button>
+                    <button aria-label="Diminuer les répétitions" disabled={progressive || maxRepeats <= 1} onClick={() => { stopPlayback(); sessionTouched.current = true; const next = Math.max(1, maxRepeats - 1); setMaxRepeats(next); setCurrentRepeat(value => Math.min(value, next)); }}><Minus size={16} /></button>
                     <span className="hifdh-repeat-stat" aria-label={`Répétition ${currentRepeat} sur ${maxRepeats}`}><Repeat size={14}/>{currentRepeat}/{maxRepeats}</span>
-                    <button aria-label="Augmenter les répétitions" disabled={maxRepeats >= 20} onClick={() => { sessionTouched.current = true; setMaxRepeats(prev => Math.min(20, prev + 1)); }}><Plus size={16} /></button>
+                    <button aria-label="Augmenter les répétitions" disabled={progressive || maxRepeats >= 20} onClick={() => { stopPlayback(); sessionTouched.current = true; setMaxRepeats(prev => Math.min(20, prev + 1)); }}><Plus size={16} /></button>
                 </div>
             <button className="hifdh-dock-settings-toggle" aria-label="Réglages : vitesse, répétitions et phonétique" aria-expanded={settingsOpen} aria-controls="hifdh-floating-settings" onClick={()=>setSettingsOpen(open=>!open)}><Settings2 size={21}/></button>
             </div>
@@ -1260,6 +1319,7 @@ export function HifdhPage() {
                 <h2>Mon bilan</h2>
                 {coach.coachTotalProcessed>0 ? <><p><strong>{coach.coachTotalProcessed-coach.coachMistakesCount}</strong> mots reconnus · <strong>{coach.coachMistakesCount}</strong> à retravailler</p><small>Indication de reconnaissance vocale. Confirmez vous-même votre mémorisation.</small></> : <p>Après votre récitation, évaluez votre rappel pour planifier la prochaine révision.</p>}
                 {hardPassages.length>0 && <><button className="hifdh-primary" onClick={()=>startQueue(hardPassages,'recite')}>Refaire mes {hardPassages.length} passages difficiles</button><details><summary>Mots à retravailler ({reviewLog.length})</summary><div className="hifdh-review-list">{hardPassages.map(p=><div key={`${p.surah}:${p.start}`} className="hifdh-review-entry"><button onClick={()=>startQueue([p],'recite')}><strong>{surahs.find(s=>s.number===p.surah)?.englishName || `Sourate ${p.surah}`} · verset {p.start}</strong><span lang="ar" dir="rtl">{reviewLog.filter(e=>difficultPassages([e]).some(v=>v.surah===p.surah&&v.start===p.start)).map(e=>e.expected).join(' · ')}</span></button><Link to={`/passage?surah=${p.surah}&ayah=${p.start}&from=hifdh`}>Fiche du verset →</Link></div>)}</div></details></>}
+                {currentAyah && ayahs.length > 1 && <Link className="learning-btn" to={`/hifdh/recall?surah=${selectedSurah}&ayah=${Math.min(currentAyah.numberInSurah,endAyah-1)}&end=${Math.min(currentAyah.numberInSurah+1,endAyah)}&exercise=liaison`}>Travailler la liaison {Math.min(currentAyah.numberInSurah,endAyah-1)} → {Math.min(currentAyah.numberInSurah+1,endAyah)}</Link>}
                 {currentAyah && <SRSControls surah={selectedSurah} ayah={currentAyah.numberInSurah} onReviewComplete={advanceReview}/>}
                 <p className="hifdh-next-review">{dueCards.length ? `${dueCards.length} verset(s) à réviser aujourd’hui` : allCards.length ? `Prochaine révision : ${new Date([...allCards].sort((a,b)=>a.nextReviewDate.localeCompare(b.nextReviewDate))[0].nextReviewDate+'T12:00:00').toLocaleDateString('fr-FR')}` : 'Ajoutez un verset pour programmer vos révisions.'}</p>
             </section>

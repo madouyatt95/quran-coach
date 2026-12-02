@@ -17,6 +17,7 @@ import { compatibleWords } from '../../lib/tilawa/feedback';
 import { useCoach } from '../../hooks/useCoach';
 import { HifdhOffline } from './HifdhOffline';
 import { HifdhSimilar } from './HifdhSimilar';
+import chapters from '../../lib/interactiveMushaf/chapters.json';
 import './HifdhJourney.css';
 export type HifdhView = 'session' | 'training' | 'progress';
 interface Props {
@@ -77,30 +78,52 @@ export function HifdhJourney({ ayahs, errors, onActive, onStart, onChoose, view 
         const status = detail === 'Confirmé après plusieurs jours' ? 'Acquis' : detail === 'En apprentissage' ? 'À apprendre' : 'À consolider';
         return { ...p, key, detail, status };
     });
+    const chosen = ayahs[0];
+    const chapter = chapters[(chosen?.surah ?? 1) - 1];
+    const recallLink = chosen ? `/hifdh/recall?surah=${chosen.surah}&ayah=${chosen.numberInSurah}&end=${ayahs.at(-1)!.numberInSurah}` : '/hifdh/recall';
+    const recurring = new Map<string, { surah: number; ayah: number; word: number; count: number }>();
+    if (view === 'progress') for (const a of attempts) for (const note of a.observations || []) {
+        const key = [a.surah, a.ayah, note.word].join(':');
+        const prior = recurring.get(key);
+        recurring.set(key, { surah: a.surah, ayah: a.ayah, word: note.word, count: (prior?.count || 0) + 1 });
+    }
+    const frequent = [...recurring.values()].sort((a, b) => b.count - a.count).slice(0, 5);
     const resumable = plan && plan.cursor < plan.exercises.length;
     return <section className="journey" aria-label="Coach de mémorisation">
     {view === 'session' && <>
+      <section className="journey-recall-entry">
+        <div><h2>Réciter de mémoire</h2><p>{chapter.latin} · versets {chosen?.numberInSurah ?? 1} à {ayahs.at(-1)?.numberInSurah ?? 5}</p></div>
+        <span lang="ar" dir="rtl">{chapter.name}</span>
+        <Link to={recallLink}><Mic size={17}/> Ouvrir le passage <ArrowRight size={17}/></Link>
+      </section>
+      <div className="journey-discover">
+        <Link to="/test-memorization"><Lightbulb size={19}/><strong>Me tester</strong><small>Reprendre après une amorce</small></Link>
+        <button aria-expanded={panel === 'similar'} onClick={() => setPanel(panel === 'similar' ? null : 'similar')}><Sparkles size={19}/><strong>Passages similaires</strong><small>Distinguer deux versets</small></button>
+      </div>
+      {panel === 'similar' && <HifdhSimilar errors={errors}/>}
       <div className="journey-hero">
-        <div className="journey-top"><h2>Ma séance</h2><div className="journey-durations" aria-label="Durée indicative">{([5, 10, 20] as const).map(n => <button key={n} aria-pressed={duration === n} onClick={() => setDuration(n)}>{n} min</button>)}</div></div>
+        <div className="journey-top"><h2>Ma séance guidée</h2><div className="journey-durations" aria-label="Durée indicative">{([5, 10, 20] as const).map(n => <button key={n} aria-pressed={duration === n} onClick={() => setDuration(n)}>{n} min</button>)}</div></div>
         {onChoose && <button className="journey-passage" onClick={onChoose}><span>Passage choisi <strong>{ayahs.length ? `${ayahs[0].surah}:${ayahs[0].numberInSurah}–${ayahs.at(-1)!.numberInSurah}` : 'Choisir un passage'}</strong></span><span>Modifier →</span></button>}
         <p className="journey-plan-counts">{repairs} à consolider · {reviews} à revoir · {newCount} à apprendre</p>
         {resumable ? <><button className="journey-primary" onClick={enter}>Reprendre la séance <span>{plan.cursor + 1}/{plan.exercises.length} <ArrowRight size={16}/></span></button><button className="journey-new-session" disabled={!proposed.length} onClick={() => start()}>Commencer une nouvelle séance</button></> : <button className="journey-primary" disabled={!proposed.length} onClick={() => start()}>Commencer ma séance <ArrowRight size={18}/></button>}
-        <small>Un peu chaque jour · durée indicative</small>
       </div>
-      {ayahs[0] && <div className="journey-preview"><span className="journey-kicker">Votre passage · {ayahs[0].surah}:{ayahs[0].numberInSurah}</span><p dir="rtl" lang="ar">{ayahs[0].text}</p><button onClick={onChoose}>Ouvrir le passage <ArrowRight size={15}/></button></div>}
       <div className="journey-links"><button aria-expanded={panel === 'offline'} onClick={() => setPanel(panel === 'offline' ? null : 'offline')}><Download size={15}/>Préparer hors ligne</button></div>
       {panel === 'offline' && <HifdhOffline exercises={proposed}/>}
     </>}
     {view === 'training' && <>
+      <Link className="journey-recall-link" to={recallLink}><Mic size={17}/> Réciter ce passage de mémoire <ArrowRight size={16}/></Link>
       <div className="journey-training-tools"><button disabled={!ayahs.length} onClick={() => start(buildChallenge(ayahs, attempts))}><Mic size={18}/><span><strong>Me tester</strong><small>Départs, fins et transitions</small></span></button><button aria-expanded={panel === 'similar'} onClick={() => { onStart(); setPanel(panel === 'similar' ? null : 'similar'); }}><Sparkles size={18}/><span><strong>Passages similaires</strong><small>Comparer et distinguer</small></span></button></div>
       {panel === 'similar' && <HifdhSimilar errors={errors}/>}
     </>}
-    {view === 'progress' && <section className="journey-card journey-progress"><span className="journey-kicker">Chaque rappel compte</span><h2>Ma carte de mémorisation</h2>
+    {view === 'progress' && <section className="journey-card journey-progress"><h2>Ma carte de mémorisation</h2>
       <div className="journey-stats">{['À apprendre', 'À consolider', 'Acquis'].map(status => <div key={status} data-status={status}><strong>{mapItems.filter(p => p.status === status).length}</strong><span>{status}</span></div>)}</div>
       <p className="journey-muted">Les versets acquis sont confirmés par des rappels sans aide espacés d’au moins trois jours. Touchez un verset pour le retravailler.</p>
       <div className="journey-map">{mapItems.map(p => <button key={p.key} data-status={p.status} title={p.detail} onClick={() => start([{ surah: p.surah, ayah: p.ayah, kind: p.status === 'À apprendre' ? 'learn' : p.status === 'À consolider' ? 'repair' : 'recall', reason: p.detail }])}><strong>{p.key}</strong><small>{p.status}</small><span className="journey-map-detail">{p.detail}</span></button>)}</div>
       {!mapItems.length && <p>Choisissez un passage pour commencer votre carte.</p>}
-      {!!attempts.length && <details><summary>Mes derniers rappels</summary><div className="journey-history">{attempts.slice(0, 12).map(a => <div key={a.id}><strong>{a.surah}:{a.ayah}</strong><span>{outcomeLabels[a.outcome]}{a.scope === 'phrase' ? ' · portion travaillée' : ''}</span><time dateTime={a.at}>{new Date(a.at).toLocaleDateString('fr-FR')}</time></div>)}</div></details>}
+      {frequent.length > 0 && <section className="journey-weak"><h3>Mes mots à reprendre</h3>{frequent.map(item => <Link key={item.surah + ':' + item.ayah + ':' + item.word} to={`/hifdh/recall?surah=${item.surah}&ayah=${item.ayah}&end=${item.ayah}`}>
+          <span>{chapters[item.surah - 1]?.latin} · {item.ayah}, mot {item.word}</span><small>{item.count} {item.count > 1 ? 'séances' : 'séance'} <ArrowRight size={14}/></small>
+      </Link>)}</section>}
+      {!!attempts.length && <details><summary>Mes derniers rappels</summary><div className="journey-history">{attempts.slice(0, 12).map(a => <div key={a.id}><strong>{a.surah}:{a.ayah}</strong><span>{outcomeLabels[a.outcome]}{a.observations?.map(o => <small key={o.word}>Mot {o.word} · {o.labels.join(' · ')}</small>)}{a.scope === 'phrase' ? ' · portion travaillée' : ''}</span><time dateTime={a.at}>{new Date(a.at).toLocaleDateString('fr-FR')}</time></div>)}</div></details>}
     </section>}
   </section>;
 }

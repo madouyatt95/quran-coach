@@ -13,6 +13,7 @@ export interface RecallAttempt extends Passage {
     hints: number;
     kind: ExerciseKind;
     scope?: 'phrase' | 'verse';
+    observations?: { word: number; labels: string[] }[];
 }
 export interface JourneyExercise extends Passage {
     kind: ExerciseKind;
@@ -69,7 +70,7 @@ export function buildJourney(minutes: 5 | 10 | 20, cards: Record<string, SRSCard
     const weak = weakWords(errors);
     for (const a of latest.values())
         if (['review', 'assisted', 'self-corrected'].includes(a.outcome))
-            add({ ...a, kind: 'repair', word: weak.find(w => passageKey(w) === passageKey(a))?.word, reason: 'Difficulté confirmée à consolider' });
+            add({ ...a, kind: 'repair', word: a.observations?.[0] ? a.observations[0].word - 1 : weak.find(w => passageKey(w) === passageKey(a))?.word, reason: 'Difficulté confirmée à consolider' });
     for (const c of Object.values(cards).filter(c => c.nextReviewDate <= today).sort((a, b) => a.nextReviewDate.localeCompare(b.nextReviewDate)))
         add({ ...c, kind: 'recall', reason: 'Révision arrivée à échéance' });
     for (const a of latest.values())
