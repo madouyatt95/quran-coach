@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { AudioLines, Brain, Disc, Ear, GraduationCap } from 'lucide-react';
+import { AudioLines, Brain, ChevronRight, Disc, Ear, GraduationCap } from 'lucide-react';
 import type { MemoryCopy } from './memorizationI18n';
 
 export type RecitationModeId = 'track' | 'teacher' | 'hifdh' | 'listen' | 'record';
@@ -36,10 +36,33 @@ export function RecitationModeMenu({
 
     if (!open) return null;
 
-    const items: Array<{
+    const primaryItems: Array<{
         id: RecitationModeId;
         label: string;
-        tone: 'gold' | 'green' | 'olive' | 'ear' | 'rec';
+        tone: 'mint' | 'slate';
+        icon: React.ReactNode;
+        disabled?: boolean;
+    }> = [
+        {
+            id: 'teacher',
+            label: copy.modes.teacher,
+            tone: 'mint',
+            icon: <GraduationCap size={21} strokeWidth={2.1} />,
+            disabled: disabledWords || !quranLabAvailable,
+        },
+        {
+            id: 'hifdh',
+            label: copy.modes.hifdh,
+            tone: 'slate',
+            icon: <Brain size={20} strokeWidth={2.05} />,
+            disabled: disabledWords,
+        },
+    ];
+
+    const secondaryItems: Array<{
+        id: RecitationModeId;
+        label: string;
+        tone: 'gold' | 'ear' | 'rec';
         icon: React.ReactNode;
         disabled?: boolean;
     }> = [
@@ -47,35 +70,21 @@ export function RecitationModeMenu({
             id: 'track',
             label: copy.modes.track,
             tone: 'gold',
-            icon: <AudioLines size={22} strokeWidth={2.1} />,
-            disabled: disabledWords,
-        },
-        {
-            id: 'teacher',
-            label: copy.modes.teacher,
-            tone: 'green',
-            icon: <GraduationCap size={23} strokeWidth={2.1} />,
-            disabled: disabledWords || !quranLabAvailable,
-        },
-        {
-            id: 'hifdh',
-            label: copy.modes.hifdh,
-            tone: 'olive',
-            icon: <Brain size={22} strokeWidth={2.05} />,
+            icon: <AudioLines size={19} strokeWidth={2.1} />,
             disabled: disabledWords,
         },
         {
             id: 'listen',
             label: copy.modes.listen,
             tone: 'ear',
-            icon: <Ear size={22} strokeWidth={2.05} />,
+            icon: <Ear size={19} strokeWidth={2.05} />,
             disabled: disabledWords,
         },
         {
             id: 'record',
             label: copy.modes.record,
             tone: 'rec',
-            icon: <Disc size={22} strokeWidth={2.1} />,
+            icon: <Disc size={19} strokeWidth={2.1} />,
         },
     ];
 
@@ -93,23 +102,48 @@ export function RecitationModeMenu({
                 dir={dir}
                 aria-label={copy.openModes}
             >
-                {items.map(item => (
-                    <button
-                        key={item.id}
-                        type="button"
-                        role="menuitem"
-                        className="ql-mode-item"
-                        data-mode={item.id}
-                        data-tone={item.tone}
-                        disabled={item.disabled}
-                        onClick={() => onSelect(item.id)}
-                    >
-                        <span className="ql-mode-icon" aria-hidden="true">
-                            {item.icon}
-                        </span>
-                        <span className="ql-mode-label">{item.label}</span>
-                    </button>
-                ))}
+                <div className="ql-mode-heading">{copy.openModes}</div>
+
+                <div className="ql-mode-primary-list">
+                    {primaryItems.map(item => (
+                        <button
+                            key={item.id}
+                            type="button"
+                            role="menuitem"
+                            className="ql-mode-item is-primary"
+                            data-mode={item.id}
+                            data-tone={item.tone}
+                            disabled={item.disabled}
+                            onClick={() => onSelect(item.id)}
+                        >
+                            <span className="ql-mode-icon" aria-hidden="true">
+                                {item.icon}
+                            </span>
+                            <span className="ql-mode-label">{item.label}</span>
+                            <ChevronRight size={16} className="ql-mode-chevron" aria-hidden="true" />
+                        </button>
+                    ))}
+                </div>
+
+                <div className="ql-mode-secondary-grid">
+                    {secondaryItems.map(item => (
+                        <button
+                            key={item.id}
+                            type="button"
+                            role="menuitem"
+                            className="ql-mode-tile"
+                            data-mode={item.id}
+                            data-tone={item.tone}
+                            disabled={item.disabled}
+                            onClick={() => onSelect(item.id)}
+                        >
+                            <span className="ql-mode-icon" aria-hidden="true">
+                                {item.icon}
+                            </span>
+                            <span className="ql-mode-label">{item.label}</span>
+                        </button>
+                    ))}
+                </div>
             </div>
         </div>
     );

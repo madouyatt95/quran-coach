@@ -1097,56 +1097,63 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 /* ==========================================================================
    QuranLab Memorization Redesign — Frosted Glass Mushaf Experience
-   Matches reference video (iPhone Portrait + iPhone Duo / Pupitre + Night)
+   ==========================================================================
+   Quran Coach Memorization — "Encre & Nuit" Signature Design System
+   High-contrast obsidian matte controls floating over luminous Mushaf paper
+   (iPhone Portrait + iPhone Duo / Pupitre + Night Paper)
    ========================================================================== */
 
 .ql-mushaf-shell {
-  --memory-base: #766855;
-  --memory-surface: #877762;
-  --memory-halo: #8b7b66;
+  --memory-base: #12161a;
+  --memory-surface: #181d22;
+  --memory-halo: #1d2329;
   --leaf-paper: #faf5e8;
   --leaf-edge: #dfd2b6;
   --leaf-ink: #1e1810;
   --leaf-ornament: #9c7238;
-  --ql-glass-bg: rgba(248, 244, 234, 0.88);
-  --ql-glass-strong: rgba(252, 249, 241, 0.94);
-  --ql-glass-border: rgba(255, 255, 255, 0.62);
-  --ql-glass-ink: #221c14;
-  --ql-glass-muted: #6c6152;
-  --ql-green: #22a447;
-  --ql-green-soft: rgba(46, 178, 86, 0.16);
-  --ql-red: #d9303e;
-  --ql-red-soft: rgba(217, 48, 62, 0.14);
-  --ql-amber: #d47116;
-  --ql-amber-soft: rgba(226, 134, 42, 0.16);
-  --ql-blue-track: #1f7ce0;
+  --ql-glass-bg: rgba(21, 25, 29, 0.96);
+  --ql-glass-strong: rgba(21, 25, 29, 0.98);
+  --ql-glass-elevated: #1e242a;
+  --ql-glass-border: rgba(255, 255, 255, 0.11);
+  --ql-glass-ink: #f5efe4;
+  --ql-glass-muted: #98a2ad;
+  --ql-green: #2fc497;
+  --ql-green-bright: #5be0b7;
+  --ql-green-soft: rgba(47, 196, 151, 0.16);
+  --ql-red: #f06a5f;
+  --ql-red-soft: rgba(240, 106, 95, 0.16);
+  --ql-amber: #f5a347;
+  --ql-amber-soft: rgba(245, 163, 71, 0.16);
+  --ql-blue-track: #189670;
 }
 
 .ql-mushaf-shell[data-paper="white"] {
-  --memory-base: #6f675d;
-  --memory-halo: #82796e;
+  --memory-base: #12161a;
+  --memory-halo: #1c2228;
   --leaf-paper: #fdfcf9;
 }
 
 .ql-mushaf-shell[data-paper="night"] {
-  --memory-base: #1c201e;
-  --memory-surface: #252c29;
-  --memory-halo: #2c3531;
-  --ql-glass-bg: rgba(31, 37, 34, 0.9);
-  --ql-glass-strong: rgba(37, 45, 41, 0.96);
-  --ql-glass-border: rgba(235, 224, 198, 0.16);
-  --ql-glass-ink: #f8f2e4;
-  --ql-glass-muted: #bcb4a4;
-  --ql-green: #42cb69;
-  --ql-green-soft: rgba(66, 203, 105, 0.18);
-  --ql-red: #ff6b74;
-  --ql-red-soft: rgba(255, 107, 116, 0.18);
+  --memory-base: #0d1115;
+  --memory-surface: #14191e;
+  --memory-halo: #192026;
+  --ql-glass-bg: rgba(18, 22, 26, 0.97);
+  --ql-glass-strong: rgba(18, 22, 26, 0.99);
+  --ql-glass-elevated: #1b2128;
+  --ql-glass-border: rgba(255, 255, 255, 0.12);
+  --ql-glass-ink: #f7f1e5;
+  --ql-glass-muted: #9aa4af;
+  --ql-green: #2fc497;
+  --ql-green-bright: #5be0b7;
+  --ql-green-soft: rgba(47, 196, 151, 0.18);
+  --ql-red: #f06a5f;
+  --ql-red-soft: rgba(240, 106, 95, 0.18);
   --ql-amber: #f5a347;
   --ql-amber-soft: rgba(245, 163, 71, 0.18);
-  --ql-blue-track: #5eb0ff;
+  --ql-blue-track: #5be0b7;
 }
 
-/* ---------- Minimal Video-Style Top Bar ---------- */
+/* ---------- Minimal Obsidian Top Bar ---------- */
 .ql-topbar {
   justify-content: space-between;
   padding: max(6px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 6px max(12px, env(safe-area-inset-left, 0px));
@@ -1171,18 +1178,18 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   border-radius: 50%;
   border: 0;
   background: transparent;
-  color: #f9f3e6;
+  color: #f5efe4;
   cursor: pointer;
   transition: background-color 150ms ease, transform 120ms ease;
 }
 
 .ql-topbar .ql-top-icon:active {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.12);
   transform: scale(0.94);
 }
 
 .ql-topbar .ql-top-icon[data-colors="true"] {
-  color: #ffe39e;
+  color: var(--ql-green-bright);
 }
 
 .ql-progress-badge {
@@ -1196,13 +1203,13 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   min-height: 40px;
   padding: 0;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.25);
-  background: linear-gradient(145deg, #6dc06f, #4ea655);
-  color: #163019;
+  border: 1.5px solid rgba(47, 196, 151, 0.48);
+  background: rgba(47, 196, 151, 0.16);
+  color: var(--ql-green-bright);
   font-weight: 800;
   line-height: 1;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
 }
 
 .ql-progress-badge b {
@@ -1231,20 +1238,18 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   min-height: 40px;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(248, 243, 232, 0.88);
-  color: #2f271e;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #1e242a;
+  color: #f5efe4;
   cursor: pointer;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
 }
 
-.ql-mushaf-shell[data-paper="night"] .ql-more-pill {
-  background: rgba(54, 64, 59, 0.9);
-  color: #f6efe0;
-  border-color: rgba(255, 255, 255, 0.14);
+.ql-more-pill:active {
+  background: #272f37;
 }
 
-/* ---------- Mushaf Book Frame, Active Verse Box & Crisp Blue Word Underline ---------- */
+/* ---------- Mushaf Book Frame, Active Verse Box & Mint Word Tracking ---------- */
 .ql-mushaf-shell .memory-book {
   padding-top: 2px;
   padding-bottom: 6px;
@@ -1252,35 +1257,35 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-mushaf-shell .memory-book .iq-paper {
   border-radius: 16px;
-  box-shadow: 0 6px 26px rgba(24, 18, 10, 0.28);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
 }
 
 .ql-mushaf-shell .memory-book .iq-word.study-framed {
-  background: rgba(214, 198, 166, 0.24);
-  box-shadow: inset 0 1px rgba(154, 134, 100, 0.42), inset 0 -1px rgba(154, 134, 100, 0.42);
+  background: rgba(206, 188, 152, 0.24);
+  box-shadow: inset 0 1px rgba(154, 134, 100, 0.38), inset 0 -1px rgba(154, 134, 100, 0.38);
 }
 
 .ql-mushaf-shell .memory-book .iq-word.iq-word-tracked,
 .ql-mushaf-shell .memory-book .iq-word[data-reciting-word="true"] {
-  background: rgba(31, 124, 224, 0.08);
+  background: rgba(24, 150, 112, 0.11);
   box-shadow: inset 0 -3.5px 0 var(--ql-blue-track);
   outline: none;
   border-radius: 5px;
 }
 
 .ql-mushaf-shell .memory-book .iq-word[data-recitation-start="true"] {
-  background: rgba(31, 124, 224, 0.08);
+  background: rgba(24, 150, 112, 0.1);
   box-shadow: inset 0 -3px 0 var(--ql-blue-track);
   border-radius: 5px;
 }
 
 .ql-mushaf-shell .memory-book .iq-word[data-pronunciation-word="true"] {
-  background: rgba(217, 48, 62, 0.14);
-  box-shadow: inset 0 -3.5px 0 var(--ql-red);
+  background: rgba(240, 106, 95, 0.18);
+  box-shadow: inset 0 -3.5px 0 #d94c42;
   border-radius: 5px;
 }
 
-/* ---------- Warm Parchment Idle Capsule Bar (Video Frame 1 / 54) ---------- */
+/* ---------- Obsidian Floating Idle Capsule Bar ---------- */
 .ql-dock-anchor {
   position: relative;
   width: min(100%, 560px);
@@ -1295,19 +1300,13 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   gap: 8px;
   min-height: 58px;
   padding: 6px 10px;
-  border-radius: 26px;
-  border: 1px solid rgba(255, 248, 232, 0.48);
-  background: linear-gradient(180deg, rgba(212, 196, 164, 0.92), rgba(188, 171, 138, 0.94));
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: 0 8px 26px rgba(24, 18, 10, 0.25), inset 0 1px rgba(255, 255, 255, 0.45);
-  color: #3a2d1b;
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-idle-capsule {
-  background: linear-gradient(180deg, rgba(44, 53, 49, 0.94), rgba(34, 41, 38, 0.96));
-  border-color: rgba(235, 224, 198, 0.16);
-  color: #f4ebd8;
+  border-radius: 99px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(21, 25, 29, 0.95);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color: #f5efe4;
 }
 
 .ql-capsule-side {
@@ -1345,11 +1344,12 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
+  color: #f5efe4;
 }
 
 .ql-capsule-meta small {
   font-size: 0.7rem;
-  opacity: 0.78;
+  color: #8b949e;
   white-space: nowrap;
 }
 
@@ -1363,40 +1363,35 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: inherit;
-  opacity: 0.75;
+  color: #9aa4af;
   cursor: pointer;
 }
 
 .ql-page-nav:active {
-  background: rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5efe4;
 }
 
 .ql-capsule-mic {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
+  width: 54px;
   height: 44px;
-  border: 0;
-  border-radius: 18px;
-  background: rgba(88, 66, 36, 0.12);
-  color: #3a2b16;
+  border: 1.5px solid rgba(47, 196, 151, 0.5);
+  border-radius: 99px;
+  background: rgba(47, 196, 151, 0.18);
+  color: var(--ql-green-bright);
   cursor: pointer;
   transition: transform 140ms ease, background-color 140ms ease;
 }
 
 .ql-capsule-mic:active {
   transform: scale(0.93);
-  background: rgba(88, 66, 36, 0.22);
+  background: rgba(47, 196, 151, 0.3);
 }
 
-.ql-mushaf-shell[data-paper="night"] .ql-capsule-mic {
-  background: rgba(235, 210, 152, 0.18);
-  color: #f6e1ae;
-}
-
-/* ---------- Floating 5-Mode Glassmorphism Popover (Video Frame 1) ---------- */
+/* ---------- Obsidian 5-Mode Sheet (2 Primary Cards + 3 Compact Tiles) ---------- */
 .ql-mode-backdrop {
   position: fixed;
   inset: 0;
@@ -1404,97 +1399,151 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 0 16px calc(74px + env(safe-area-inset-bottom, 0px));
-  background: rgba(18, 14, 9, 0.18);
+  padding: 0 12px calc(76px + env(safe-area-inset-bottom, 0px));
+  background: rgba(6, 9, 12, 0.48);
   animation: ql-fade-in 150ms ease;
 }
 
 .ql-mode-popover {
   position: relative;
-  width: min(100%, 304px);
-  padding: 10px 8px 12px;
-  border-radius: 28px;
+  width: min(100%, 360px);
+  padding: 14px 12px 14px;
+  border-radius: 22px;
   border: 1px solid var(--ql-glass-border);
   background: var(--ql-glass-strong);
-  backdrop-filter: blur(26px) saturate(1.4);
-  -webkit-backdrop-filter: blur(26px) saturate(1.4);
-  box-shadow:
-    0 18px 46px rgba(20, 15, 8, 0.26),
-    inset 0 -14px 24px -10px rgba(84, 198, 108, 0.22);
+  backdrop-filter: blur(26px);
+  -webkit-backdrop-filter: blur(26px);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.58);
   display: grid;
-  gap: 2px;
+  gap: 10px;
   animation: ql-pop-up 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ql-mode-heading {
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8b949e;
+  padding-inline: 4px;
+}
+
+.ql-mode-primary-list {
+  display: grid;
+  gap: 8px;
 }
 
 .ql-mode-item {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
-  min-height: 50px;
-  padding: 8px 16px;
-  border: 0;
-  border-radius: 18px;
-  background: transparent;
+  min-height: 52px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 15px;
+  background: var(--ql-glass-elevated);
   color: var(--ql-glass-ink);
-  font: 650 0.98rem/1.25 var(--font-ui, system-ui);
+  font: 700 0.96rem/1.2 var(--font-ui, system-ui);
   text-align: start;
   cursor: pointer;
-  transition: background-color 140ms ease, transform 110ms ease;
+  transition: background-color 140ms ease, transform 110ms ease, border-color 140ms ease;
 }
 
-.ql-mode-item:hover,
-.ql-mode-item:active {
-  background: rgba(120, 102, 74, 0.11);
+.ql-mode-item[data-tone="mint"] {
+  background: rgba(47, 196, 151, 0.14);
+  border-color: rgba(47, 196, 151, 0.42);
+  color: var(--ql-green-bright);
+}
+
+.ql-mode-item[data-tone="mint"] .ql-mode-icon {
+  color: var(--ql-green-bright);
+}
+
+.ql-mode-item[data-tone="slate"] .ql-mode-icon {
+  color: #a9d6ff;
 }
 
 .ql-mode-item:active {
   transform: scale(0.98);
 }
 
+.ql-mode-chevron {
+  opacity: 0.55;
+  flex: none;
+}
+
+.ql-mode-secondary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ql-mode-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 68px;
+  padding: 10px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 14px;
+  background: var(--ql-glass-elevated);
+  color: #e4ddd1;
+  font: 650 0.74rem/1.2 var(--font-ui, system-ui);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 110ms ease;
+}
+
+.ql-mode-tile:active {
+  transform: scale(0.96);
+  background: #272f37;
+}
+
+.ql-mode-tile[data-tone="gold"] .ql-mode-icon { color: #f2c97d; }
+.ql-mode-tile[data-tone="ear"] .ql-mode-icon { color: #9ec5fe; }
+.ql-mode-tile[data-tone="rec"] .ql-mode-icon { color: var(--ql-red); }
+
 .ql-mode-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   flex: none;
 }
-
-.ql-mode-item[data-tone="gold"] .ql-mode-icon { color: #8c7032; }
-.ql-mode-item[data-tone="green"] .ql-mode-icon { color: #20a944; }
-.ql-mode-item[data-tone="olive"] .ql-mode-icon { color: #5b7c3e; }
-.ql-mode-item[data-tone="ear"] .ql-mode-icon { color: #6e6338; }
-.ql-mode-item[data-tone="rec"] .ql-mode-icon { color: #3d7d34; }
-
-.ql-mushaf-shell[data-paper="night"] .ql-mode-item[data-tone="gold"] .ql-mode-icon { color: #e8c775; }
-.ql-mushaf-shell[data-paper="night"] .ql-mode-item[data-tone="green"] .ql-mode-icon { color: #4ce075; }
-.ql-mushaf-shell[data-paper="night"] .ql-mode-item[data-tone="olive"] .ql-mode-icon { color: #9ad16d; }
-.ql-mushaf-shell[data-paper="night"] .ql-mode-item[data-tone="ear"] .ql-mode-icon { color: #d9c88c; }
-.ql-mushaf-shell[data-paper="night"] .ql-mode-item[data-tone="rec"] .ql-mode-icon { color: #7ad86e; }
 
 .ql-mode-label {
   flex: 1;
 }
 
-/* ---------- Emerald-Green Active Listening Bar (Video Frame 8) ---------- */
+.ql-mode-tile .ql-mode-label {
+  flex: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- Dynamic Island-Style Obsidian Active Listening Pill ---------- */
 .ql-active-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 62px;
-  padding: 8px 12px 8px 14px;
-  border-radius: 26px;
-  border: 1.5px solid rgba(114, 232, 134, 0.72);
-  background: linear-gradient(135deg, rgba(108, 154, 96, 0.94), rgba(82, 128, 72, 0.96));
+  min-height: 60px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 99px;
+  border: 1px solid rgba(47, 196, 151, 0.36);
+  background: rgba(21, 25, 29, 0.96);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
   box-shadow:
-    0 10px 30px rgba(24, 48, 22, 0.34),
-    0 -2px 18px rgba(72, 220, 102, 0.28),
-    inset 0 1px rgba(255, 255, 255, 0.34);
-  color: #1f2b17;
+    0 14px 34px rgba(0, 0, 0, 0.48),
+    0 0 0 1px rgba(47, 196, 151, 0.1);
+  color: #f5efe4;
   animation: ql-pop-up 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -1510,10 +1559,13 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(47, 196, 151, 0.16);
+  border: 1px solid rgba(47, 196, 151, 0.45);
   flex: none;
-  color: #e63946;
+  color: var(--ql-green);
   animation: ql-mic-pulse 1.5s ease-in-out infinite;
 }
 
@@ -1521,21 +1573,21 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   display: flex;
   flex-direction: column;
   min-width: 0;
-  line-height: 1.2;
+  line-height: 1.22;
 }
 
 .ql-active-snippet {
-  font: 600 0.88rem/1.3 "Memory Hafs", serif;
-  color: rgba(45, 58, 32, 0.82);
+  font: 600 0.9rem/1.3 "Memory Hafs", serif;
+  color: var(--ql-green-bright);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .ql-active-ref {
-  font-size: 0.9rem;
-  font-weight: 800;
-  color: #34260e;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #cbd3dc;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1554,10 +1606,10 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   justify-content: center;
   width: 40px;
   height: 40px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.38);
-  background: rgba(255, 255, 255, 0.24);
-  color: #213019;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #232a31;
+  color: #f5efe4;
   cursor: pointer;
 }
 
@@ -1565,54 +1617,53 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   height: 42px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 16px;
-  background: #e53946;
-  color: #ffffff;
-  font: 750 0.92rem/1 var(--font-ui, system-ui);
+  padding: 0 16px;
+  border: 1px solid rgba(240, 106, 95, 0.42);
+  border-radius: 99px;
+  background: rgba(240, 106, 95, 0.16);
+  color: #ff8e85;
+  font: 750 0.9rem/1 var(--font-ui, system-ui);
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(229, 57, 70, 0.38);
-  transition: transform 110ms ease, filter 120ms ease;
+  transition: transform 110ms ease, background-color 120ms ease;
 }
 
 .ql-stop-pill:active {
   transform: scale(0.95);
-  filter: brightness(0.92);
+  background: rgba(240, 106, 95, 0.28);
 }
 
 .ql-stop-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #ffffff;
-  color: #e53946;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: #f06a5f;
+  color: #15191d;
 }
 
-/* ---------- Shared Frosted Glass Bottom Sheet (Intro / Correction / Summary) ---------- */
+/* ---------- Shared Obsidian Matte Bottom Sheet (Intro / Correction / Summary) ---------- */
 .ql-glass-sheet {
   position: relative;
   display: grid;
   gap: 14px;
   width: 100%;
   padding: 18px 16px 16px;
-  border-radius: 30px;
+  border-radius: 24px;
   border: 1px solid var(--ql-glass-border);
   background: var(--ql-glass-bg);
-  backdrop-filter: blur(28px) saturate(1.45);
-  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(26px);
+  -webkit-backdrop-filter: blur(26px);
   color: var(--ql-glass-ink);
-  box-shadow: 0 -10px 42px rgba(22, 16, 8, 0.26), inset 0 1px rgba(255, 255, 255, 0.65);
+  box-shadow: 0 -12px 44px rgba(0, 0, 0, 0.52);
   overflow: hidden;
   animation: ql-sheet-rise 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* In plain mobile layout, float glass sheets over the bottom half of the Mushaf (exact video look!) */
+/* In plain mobile layout, float obsidian sheets over the bottom half of the Mushaf */
 .pupitre-root[data-pupitre-layout="plain"] .ql-glass-sheet {
   position: fixed;
   left: max(8px, env(safe-area-inset-left, 0px));
@@ -1621,28 +1672,21 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   width: auto;
   max-width: 540px;
   margin-inline: auto;
-  max-height: min(62dvh, 520px);
+  max-height: min(64dvh, 540px);
   overflow-y: auto;
   overscroll-behavior: contain;
   z-index: 35;
 }
 
-/* In Pupitre / iPhone Duo mode, dock glass sheets cleanly inside PupitreBottom! */
+/* In Pupitre / iPhone Duo mode, dock obsidian sheets cleanly inside PupitreBottom */
 .pupitre-root:not([data-pupitre-layout="plain"]) .ql-glass-sheet {
   position: relative;
   margin-bottom: 10px;
 }
 
+/* No rainbow bottom glow in Encre & Nuit — crisp matte editorial edges */
 .ql-sheet-glow {
-  position: absolute;
-  left: -10%;
-  right: -10%;
-  bottom: -24px;
-  height: 44px;
-  background: linear-gradient(90deg, rgba(236, 72, 82, 0.55) 0%, rgba(235, 194, 108, 0.35) 50%, rgba(76, 206, 106, 0.52) 100%);
-  filter: blur(18px);
-  pointer-events: none;
-  z-index: 0;
+  display: none;
 }
 
 .ql-glass-sheet > :not(.ql-sheet-glow) {
@@ -1652,11 +1696,11 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-sheet-handle {
   display: block;
-  width: 40px;
+  width: 38px;
   height: 4px;
   margin: -4px auto 0;
   border-radius: 99px;
-  background: rgba(110, 96, 76, 0.32);
+  background: rgba(255, 255, 255, 0.18);
 }
 
 .ql-sheet-dismiss {
@@ -1668,14 +1712,14 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   justify-content: center;
   width: 34px;
   height: 34px;
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 50%;
-  background: rgba(110, 96, 76, 0.12);
-  color: var(--ql-glass-muted);
+  background: #232a31;
+  color: #9aa4af;
   cursor: pointer;
 }
 
-/* ---------- Teacher Intro Sheet (Video Frame 4) ---------- */
+/* ---------- Teacher Intro Sheet (Encre & Nuit) ---------- */
 .ql-teacher-intro {
   text-align: center;
   padding-top: 20px;
@@ -1690,33 +1734,25 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 }
 
 .ql-teacher-cap {
-  color: #21a645;
+  color: var(--ql-green);
   display: inline-flex;
 }
 
 .ql-teacher-intro-head h2 {
   margin: 0;
-  font-size: 1.32rem;
+  font-size: 1.28rem;
   font-weight: 800;
-  color: #8c5c19;
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-teacher-intro-head h2 {
-  color: #f0ca82;
+  color: #f5efe4;
 }
 
 .ql-teacher-info-card {
   padding: 14px 16px;
-  border-radius: 18px;
-  background: rgba(255, 252, 245, 0.62);
-  border: 1px solid rgba(182, 152, 102, 0.22);
+  border-radius: 16px;
+  background: var(--ql-glass-elevated);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 0.9rem;
   line-height: 1.55;
-  color: var(--ql-glass-muted);
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-teacher-info-card {
-  background: rgba(255, 255, 255, 0.05);
+  color: #c5cdd6;
 }
 
 .ql-teacher-info-card p {
@@ -1726,7 +1762,7 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 .ql-inline-bulb {
   display: inline;
   vertical-align: -2px;
-  color: #d99b1e;
+  color: var(--ql-amber);
 }
 
 .ql-teacher-start-meta {
@@ -1736,9 +1772,9 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 }
 
 .ql-teacher-start-meta strong {
-  font-size: 1.02rem;
+  font-size: 1rem;
   font-weight: 800;
-  color: var(--ql-glass-ink);
+  color: #f5efe4;
 }
 
 .ql-teacher-start-meta small {
@@ -1751,7 +1787,8 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   padding: 8px 12px;
   border-radius: 12px;
   background: var(--ql-red-soft);
-  color: var(--ql-red);
+  border: 1px solid rgba(240, 106, 95, 0.35);
+  color: #ff948b;
   font-size: 0.84rem;
   font-weight: 600;
 }
@@ -1765,29 +1802,31 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   min-height: 52px;
   padding: 10px 18px;
   border: 0;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #279448, #1c7a39);
-  color: #ffffff;
-  font: 750 1rem/1.1 var(--font-ui, system-ui);
+  border-radius: 16px;
+  background: var(--ql-green);
+  color: #081e17;
+  font: 800 1rem/1.1 var(--font-ui, system-ui);
   cursor: pointer;
-  box-shadow: 0 6px 20px rgba(32, 138, 64, 0.3);
+  box-shadow: 0 8px 24px rgba(47, 196, 151, 0.28);
 }
 
 .ql-teacher-pill[data-busy="true"] {
-  background: rgba(112, 109, 102, 0.78);
+  background: #2b323a;
+  color: #c5cdd6;
   box-shadow: none;
   cursor: default;
 }
 
 .ql-teacher-pill[data-error="true"] {
-  background: #8c5c19;
+  background: var(--ql-amber);
+  color: #1a1207;
 }
 
 .ql-spin {
   animation: ql-rotate 1s linear infinite;
 }
 
-/* ---------- Strict Correction Sheet (Video Frames 25, 40, 45) ---------- */
+/* ---------- Strict Correction Sheet (Encre & Nuit) ---------- */
 .ql-correction-head {
   display: flex;
   align-items: center;
@@ -1803,12 +1842,12 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-correction-title h2 {
   margin: 0;
-  font-size: 1.12rem;
+  font-size: 1.08rem;
   font-weight: 800;
 }
 
 .ql-correction-sheet[data-theme="lahn"] .ql-correction-title {
-  color: var(--ql-glass-ink);
+  color: var(--ql-red);
 }
 
 .ql-correction-sheet[data-theme="tajwid"] .ql-correction-title {
@@ -1822,14 +1861,10 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  border: 1px solid rgba(120, 102, 74, 0.18);
-  background: rgba(255, 255, 255, 0.55);
-  color: var(--ql-glass-ink);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #232a31;
+  color: #f5efe4;
   cursor: pointer;
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-correction-replay-btn {
-  background: rgba(255, 255, 255, 0.1);
 }
 
 /* Diagnostic Card */
@@ -1837,24 +1872,14 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   display: grid;
   gap: 10px;
   padding: 14px 16px;
-  border-radius: 22px;
-  border: 1px solid rgba(208, 120, 114, 0.34);
-  background: linear-gradient(180deg, rgba(235, 178, 168, 0.24), rgba(242, 212, 206, 0.22));
+  border-radius: 18px;
+  border: 1px solid rgba(240, 106, 95, 0.3);
+  background: #1c2228;
 }
 
 .ql-diag-card[data-theme="tajwid"] {
-  border-color: rgba(226, 146, 56, 0.38);
-  background: linear-gradient(180deg, rgba(242, 198, 142, 0.28), rgba(246, 224, 192, 0.24));
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-diag-card[data-theme="lahn"] {
-  background: rgba(217, 48, 62, 0.14);
-  border-color: rgba(255, 107, 116, 0.34);
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-diag-card[data-theme="tajwid"] {
-  background: rgba(245, 163, 71, 0.14);
   border-color: rgba(245, 163, 71, 0.34);
+  background: #1d2126;
 }
 
 .ql-diag-top {
@@ -1889,23 +1914,23 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-diag-word {
   font: 600 1.48rem/1.35 "Memory Hafs", serif;
-  color: var(--ql-glass-ink);
+  color: #f5efe4;
 }
 
 .ql-diag-ayah {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--ql-glass-muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: #8b949e;
 }
 
 .ql-diag-subtitle {
   margin: 0;
   font-size: 0.84rem;
   font-weight: 600;
-  color: var(--ql-glass-muted);
+  color: #b4bec8;
 }
 
-/* Comparison tiles (Green Correct vs Red Heard, or Amber Sound tile) */
+/* Comparison tiles (Mint Correct vs Coral Heard, or Amber Sound tile) */
 .ql-diag-compare {
   display: flex;
   align-items: center;
@@ -1915,7 +1940,7 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 }
 
 .ql-compare-arrow {
-  color: var(--ql-glass-muted);
+  color: #6e7681;
   display: inline-flex;
 }
 
@@ -1925,9 +1950,10 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-width: 76px;
-  padding: 10px 14px 9px;
+  min-width: 82px;
+  padding: 10px 16px 9px;
   border-radius: 14px;
+  border: 1px solid transparent;
   line-height: 1.2;
 }
 
@@ -1946,18 +1972,21 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 }
 
 .ql-glyph-tile.is-correct {
-  background: var(--ql-green-soft);
-  color: var(--ql-green);
+  background: rgba(47, 196, 151, 0.14);
+  border-color: rgba(47, 196, 151, 0.34);
+  color: var(--ql-green-bright);
 }
 
 .ql-glyph-tile.is-heard {
-  background: var(--ql-red-soft);
-  color: var(--ql-red);
+  background: rgba(240, 106, 95, 0.14);
+  border-color: rgba(240, 106, 95, 0.34);
+  color: #ff8e85;
 }
 
 .ql-glyph-tile.is-tajwid {
-  background: var(--ql-amber-soft);
-  color: var(--ql-amber);
+  background: rgba(245, 163, 71, 0.14);
+  border-color: rgba(245, 163, 71, 0.36);
+  color: #ffbe6b;
 }
 
 .ql-diag-tajwid-metric {
@@ -1971,7 +2000,7 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 .ql-tajwid-count {
   font-size: 0.94rem;
   font-weight: 750;
-  color: var(--ql-amber);
+  color: #ffbe6b;
 }
 
 /* Zoomed Calligraphic Word Context Strip */
@@ -1988,11 +2017,11 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 .ql-context-word {
   flex: none;
   padding: 8px 14px;
-  border: 0;
-  border-radius: 14px;
-  background: rgba(160, 145, 118, 0.16);
-  color: var(--ql-glass-ink);
-  font: 500 clamp(1.7rem, 7vw, 2.25rem)/1.45 "Memory Hafs", serif;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 13px;
+  background: #232a31;
+  color: #f5efe4;
+  font: 500 clamp(1.7rem, 7vw, 2.2rem)/1.45 "Memory Hafs", serif;
   cursor: pointer;
   transition: transform 120ms ease;
 }
@@ -2002,29 +2031,23 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 }
 
 .ql-context-word.is-target[data-theme="lahn"] {
-  background: rgba(182, 160, 126, 0.34);
-  box-shadow: inset 0 0 0 1.5px rgba(217, 48, 62, 0.28);
+  background: rgba(240, 106, 95, 0.16);
+  border-color: rgba(240, 106, 95, 0.52);
+  box-shadow: none;
 }
 
 .ql-context-word.is-target[data-theme="tajwid"] {
-  background: rgba(232, 178, 126, 0.36);
-  box-shadow: inset 0 0 0 1.5px rgba(212, 113, 22, 0.32);
+  background: rgba(245, 163, 71, 0.16);
+  border-color: rgba(245, 163, 71, 0.55);
+  box-shadow: none;
 }
 
 .ql-letter-lahn {
-  color: #d62634;
+  color: #ff7e74;
 }
 
 .ql-letter-tajwid {
-  color: #19a3b0;
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-letter-lahn {
-  color: #ff6b74;
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-letter-tajwid {
-  color: #4dd8e6;
+  color: #5be0b7;
 }
 
 .ql-context-ayah-mark {
@@ -2034,9 +2057,9 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   height: 34px;
   flex: none;
   border-radius: 50%;
-  border: 1.5px solid var(--leaf-ornament);
+  border: 1.5px solid rgba(245, 239, 228, 0.28);
   font: 600 1.05rem/1 "Memory Hafs", serif;
-  color: var(--ql-glass-ink);
+  color: #cbd3dc;
 }
 
 /* Live Waveform Instruction */
@@ -2047,15 +2070,11 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   gap: 8px;
   font-size: 0.9rem;
   font-weight: 700;
-  color: #9e651e;
+  color: var(--ql-green-bright);
 }
 
 .ql-correction-sheet[data-theme="tajwid"] .ql-correction-prompt {
-  color: var(--ql-amber);
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-correction-prompt {
-  color: #f0ca82;
+  color: #ffbe6b;
 }
 
 .ql-correction-prompt[data-active="true"] .ql-wave-icon {
@@ -2076,26 +2095,21 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   gap: 6px;
   min-height: 46px;
   padding: 8px 16px;
-  border: 1px solid rgba(145, 130, 102, 0.24);
-  border-radius: 16px;
-  background: rgba(160, 148, 128, 0.2);
-  color: #8c6a36;
-  font: 700 0.95rem/1 var(--font-ui, system-ui);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: #232a31;
+  color: #d0d7de;
+  font: 700 0.94rem/1 var(--font-ui, system-ui);
   cursor: pointer;
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-skip-pill {
-  background: rgba(255, 255, 255, 0.08);
-  color: #e4cf9c;
 }
 
 .ql-retry-pill {
   background: var(--ql-green);
   border-color: transparent;
-  color: #ffffff;
+  color: #081e17;
 }
 
-/* ---------- Session Summary Sheet (Video Frame 55) ---------- */
+/* ---------- Session Summary Sheet (Encre & Nuit) ---------- */
 .ql-summary-sheet {
   gap: 13px;
 }
@@ -2109,14 +2123,10 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-summary-titles h2 {
   margin: 0;
-  font-size: 1.38rem;
+  font-size: 1.32rem;
   font-weight: 850;
-  color: #966016;
+  color: #f5efe4;
   line-height: 1.15;
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-summary-titles h2 {
-  color: #f0ca82;
 }
 
 .ql-summary-titles small {
@@ -2132,8 +2142,9 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   gap: 5px;
   padding: 6px 12px;
   border-radius: 99px;
-  background: rgba(150, 136, 112, 0.16);
-  color: var(--ql-glass-muted);
+  background: #232a31;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #cbd3dc;
   font-size: 0.82rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -2144,34 +2155,29 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   align-items: center;
   gap: 16px;
   padding: 16px;
-  border-radius: 22px;
-  background: linear-gradient(135deg, rgba(166, 218, 174, 0.42), rgba(190, 228, 194, 0.34));
-  border: 1px solid rgba(52, 176, 86, 0.24);
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-summary-hero {
-  background: rgba(46, 168, 78, 0.16);
-  border-color: rgba(66, 203, 105, 0.28);
+  border-radius: 18px;
+  background: rgba(47, 196, 151, 0.1);
+  border: 1px solid rgba(47, 196, 151, 0.28);
 }
 
 .ql-score-ring {
   position: relative;
-  width: 82px;
-  height: 82px;
+  width: 80px;
+  height: 80px;
   flex: none;
   display: grid;
   place-items: center;
 }
 
 .ql-score-ring svg {
-  width: 82px;
-  height: 82px;
+  width: 80px;
+  height: 80px;
   transform: rotate(-90deg);
 }
 
 .ql-ring-track {
   fill: none;
-  stroke: rgba(34, 164, 71, 0.18);
+  stroke: rgba(47, 196, 151, 0.2);
   stroke-width: 8;
 }
 
@@ -2185,9 +2191,9 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-ring-value {
   position: absolute;
-  font-size: 1.05rem;
+  font-size: 1.04rem;
   font-weight: 850;
-  color: var(--ql-green);
+  color: var(--ql-green-bright);
 }
 
 .ql-summary-hero-copy {
@@ -2197,27 +2203,23 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-summary-hero-copy h3 {
   margin: 0;
-  font-size: 1.08rem;
+  font-size: 1.04rem;
   font-weight: 800;
-  color: #168634;
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-summary-hero-copy h3 {
-  color: #5ee284;
+  color: var(--ql-green-bright);
 }
 
 .ql-summary-hero-copy p {
   margin: 4px 0 0;
   font-size: 0.84rem;
   line-height: 1.45;
-  color: var(--ql-glass-muted);
+  color: #b4bec8;
 }
 
 /* 3 Metric Cards */
 .ql-summary-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .ql-metric-tile {
@@ -2225,36 +2227,30 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 13px 8px;
-  border-radius: 18px;
-  border: 1px solid rgba(145, 130, 102, 0.16);
-  background: rgba(255, 255, 255, 0.52);
+  padding: 12px 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--ql-glass-elevated);
 }
 
-.ql-metric-tile.is-correct {
-  background: rgba(164, 214, 172, 0.32);
-  border-color: rgba(46, 178, 86, 0.22);
+.ql-metric-tile.is-correct strong {
+  color: var(--ql-green-bright);
 }
 
-.ql-metric-tile.is-corrected {
-  background: rgba(226, 200, 172, 0.34);
-  border-color: rgba(204, 146, 86, 0.22);
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-metric-tile {
-  background: rgba(255, 255, 255, 0.06);
+.ql-metric-tile.is-corrected strong {
+  color: #ffbe6b;
 }
 
 .ql-metric-tile strong {
-  font-size: 1.4rem;
+  font-size: 1.38rem;
   font-weight: 850;
   line-height: 1.1;
-  color: var(--ql-glass-ink);
+  color: #f5efe4;
 }
 
 .ql-metric-tile small {
   margin-top: 4px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 600;
   color: var(--ql-glass-muted);
 }
@@ -2266,9 +2262,9 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   justify-content: space-between;
   gap: 8px;
   padding: 10px 14px;
-  border-radius: 16px;
-  background: rgba(155, 140, 114, 0.12);
-  border: 1px solid rgba(155, 140, 114, 0.18);
+  border-radius: 14px;
+  background: var(--ql-glass-elevated);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 0.82rem;
 }
 
@@ -2278,13 +2274,13 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 }
 
 .ql-frequent-arrow {
-  color: var(--ql-glass-muted);
+  color: #6e7681;
   display: inline-flex;
 }
 
 .ql-frequent-value {
   font-weight: 750;
-  color: #c46e18;
+  color: #ffbe6b;
   text-align: end;
 }
 
@@ -2300,43 +2296,38 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 54px;
+  min-height: 52px;
   padding: 8px 12px;
-  border-radius: 18px;
-  border: 1px solid rgba(217, 48, 62, 0.24);
-  background: rgba(238, 198, 198, 0.44);
-  color: #c82534;
+  border-radius: 14px;
+  border: 1px solid rgba(240, 106, 95, 0.35);
+  background: rgba(240, 106, 95, 0.14);
+  color: #ff8e85;
   cursor: pointer;
 }
 
-.ql-mushaf-shell[data-paper="night"] .ql-mistakes-btn {
-  background: rgba(255, 107, 116, 0.16);
-  color: #ff828a;
-}
-
 .ql-mistakes-btn strong {
-  font-size: 0.96rem;
+  font-size: 0.94rem;
   font-weight: 800;
 }
 
 .ql-mistakes-btn small {
   font-size: 0.72rem;
-  opacity: 0.85;
+  opacity: 0.88;
 }
 
 .ql-done-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 54px;
+  min-height: 52px;
   padding: 10px 16px;
   border: 0;
-  border-radius: 18px;
-  background: #844f08;
-  color: #ffffff;
-  font: 800 1.02rem/1 var(--font-ui, system-ui);
+  border-radius: 14px;
+  background: var(--ql-green);
+  color: #081e17;
+  font: 800 1rem/1 var(--font-ui, system-ui);
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(132, 79, 8, 0.3);
+  box-shadow: 0 6px 20px rgba(47, 196, 151, 0.26);
 }
 
 .ql-done-btn.is-full {
@@ -2346,10 +2337,10 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 /* Mistakes Detail Sub-view */
 .ql-back-pill {
   padding: 6px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(145, 130, 102, 0.26);
-  background: rgba(255, 255, 255, 0.5);
-  color: var(--ql-glass-ink);
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #232a31;
+  color: #f5efe4;
   font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
@@ -2375,13 +2366,9 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1px solid rgba(145, 130, 102, 0.18);
-}
-
-.ql-mushaf-shell[data-paper="night"] .ql-mistake-row {
-  background: rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  background: var(--ql-glass-elevated);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .ql-mistake-info {
@@ -2399,6 +2386,7 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-mistake-word-line strong {
   font: 600 1.25rem/1.3 "Memory Hafs", serif;
+  color: #f5efe4;
 }
 
 .ql-mistake-ref {
@@ -2408,7 +2396,7 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-mistake-info small {
   font-size: 0.78rem;
-  color: var(--ql-glass-muted);
+  color: #b4bec8;
 }
 
 .ql-mistake-badge {
@@ -2417,12 +2405,12 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   gap: 4px;
   width: fit-content;
   margin-top: 2px;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 99px;
   font-size: 0.7rem;
   font-weight: 700;
   background: var(--ql-green-soft);
-  color: var(--ql-green);
+  color: var(--ql-green-bright);
 }
 
 .ql-mistake-btns {
@@ -2437,19 +2425,19 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   gap: 4px;
   min-height: 36px;
   padding: 6px 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(145, 130, 102, 0.24);
-  background: rgba(255, 255, 255, 0.65);
-  color: var(--ql-glass-ink);
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #272f37;
+  color: #f5efe4;
   font-size: 0.76rem;
   font-weight: 700;
   cursor: pointer;
 }
 
 .ql-mini-btn.is-accent {
-  background: #844f08;
+  background: var(--ql-green);
   border-color: transparent;
-  color: #ffffff;
+  color: #081e17;
 }
 
 /* ---------- Menu Sheet Language Switcher (FR / EN / AR) ---------- */
