@@ -74,6 +74,15 @@ final class MemorizationCoachUITests: XCTestCase {
         return (parts.joined(separator: " | "), ayah, micInCorrection)
     }
 
+    private func safeTap(_ element: XCUIElement) {
+        let frame = element.frame
+        if !frame.isEmpty && frame.width > 1 && frame.height > 1 {
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            element.tap()
+        }
+    }
+
     private func attachScreenshot(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: shot)
@@ -99,17 +108,6 @@ final class MemorizationCoachUITests: XCTestCase {
         app.launch()
         NSLog("[UITEST] APP_LAUNCHED path=%@", startPath)
 
-        // Wait for the idle capsule mic button to appear
-        let micButton = findButton(
-            app,
-            matching: ["Choisir un mode de récitation", "Choose recitation mode", "اختر وضع التلاوة"],
-            timeout: 20
-        )
-        XCTAssertNotNil(micButton, "Capsule mic button should appear on /hifdh")
-        attachScreenshot("01_mushaf_idle")
-        micButton?.tap()
-
-        // Wait for 5-mode floating popover and pick requested mode
         let targetLabels: [String] = {
             switch mode {
             case "track": return ["Suivi de lecture", "Read tracking", "تتبع القراءة"]
@@ -117,13 +115,34 @@ final class MemorizationCoachUITests: XCTestCase {
             default: return ["Maître Coranique", "Quran Teacher", "المعلم القرآني"]
             }
         }()
+        let micLabels = ["Choisir un mode de récitation", "Choose recitation mode", "اختر وضع التلاوة"]
 
-        let modeButton = findButton(app, matching: targetLabels, timeout: 8)
-        XCTAssertNotNil(modeButton, "Floating mode menu item should appear")
-        attachScreenshot("02_mode_popover")
-        modeButton?.tap()
+        // Support BOTH plain mode (tap mic -> floating 5-mode menu) AND Duo desk/book mode (5-mode menu already inline!)
+        var modeButton: XCUIElement? = nil
+        let entryDeadline = Date().addingTimeInterval(20)
+        while Date() < entryDeadline {
+            dismissSystemPermissionIfPresent()
+            if let inlineMode = findButton(app, matching: targetLabels, timeout: 0.4) {
+                NSLog("[UITEST] INLINE_DUO_MENU_DETECTED")
+                attachScreenshot("01_mushaf_duo_inline")
+                modeButton = inlineMode
+                break
+            }
+            if let micButton = findButton(app, matching: micLabels, timeout: 0.4) {
+                attachScreenshot("01_mushaf_idle")
+                safeTap(micButton)
+                modeButton = findButton(app, matching: targetLabels, timeout: 8)
+                attachScreenshot("02_mode_popover")
+                break
+            }
+        }
 
-        // Wait for the emerald-green active bar ("Arrêter" / "Stop" / "إيقاف")
+        XCTAssertNotNil(modeButton, "Recitation mode button should appear on /hifdh (floating or inline)")
+        if let btn = modeButton {
+            safeTap(btn)
+        }
+
+        // Wait for the active listening bar ("Arrêter" / "Stop" / "إيقاف")
         let stopLabels = ["Arrêter", "Stop", "إيقاف"]
         let startLabels = ["Commencer la récitation", "Start reciting", "ابدأ التلاوة", "Réessayer", "Try again"]
         let readyDeadline = Date().addingTimeInterval(40)
@@ -146,7 +165,7 @@ final class MemorizationCoachUITests: XCTestCase {
                     let startBtn = app.buttons[startLabel].firstMatch
                     if startBtn.exists && startBtn.isEnabled {
                         NSLog("[UITEST] TAPPING_INTRO_START label=%@", startLabel)
-                        startBtn.tap()
+                        safeTap(startBtn)
                         tappedManualStart = true
                         break
                     }
@@ -224,7 +243,7 @@ final class MemorizationCoachUITests: XCTestCase {
         // If still listening, tap Stop to verify Session Summary
         if !sawSummary, let stop = findButton(app, matching: stopLabels, timeout: 2) {
             NSLog("[UITEST] TAPPING_STOP")
-            stop.tap()
+            safeTap(stop)
             let doneBtn = findButton(app, matching: ["Terminer", "Done", "تم"], timeout: 6)
             if doneBtn != nil {
                 sawSummary = true
@@ -237,7 +256,7 @@ final class MemorizationCoachUITests: XCTestCase {
         if sawSummary && openMistakes {
             let errBtn = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Erreurs'")).firstMatch
             if errBtn.exists {
-                errBtn.tap()
+                safeTap(errBtn)
                 RunLoop.current.run(until: Date().addingTimeInterval(0.8))
                 attachScreenshot(String(format: "%02d_summary_errors", shotIndex))
                 NSLog("[UITEST] EXPANDED_SUMMARY_ERRORS")
@@ -264,5 +283,125 @@ final class MemorizationCoachUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(maxAyahSeen, expectedAyahNum, "Expected auto-advance to at least ayah \(expectedAyahNum)")
         }
         XCTAssertTrue(sawSummary, "Expected Session Summary sheet to appear")
+    }
+
+    private func openLayoutSheet(_ app: XCUIApplication) -> Bool {
+        if let direct = findButton(app, matching: ["Disposition", "Layout", "التخطيط"], timeout: 2) {
+            direct.tap()
+            return findButton(app, matching: ["Fermer", "Close", "إغلاق"], timeout: 4) != nil
+        }
+        guard let more = findButton(app, matching: ["Plus d’options", "More options", "خيارات إضافية"], timeout: 6) else {
+            return false
+        }
+        more.tap()
+        guard let layoutBtn = findButton(app, matching: ["Disposition", "Layout", "التخطيط"], timeout: 6) else {
+            return false
+        }
+        layoutBtn.tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        return true
+    }
+
+    private func selectLayoutOption(_ app: XCUIApplication, label: String) -> Bool {
+        let radio = app.webViews.radioButtons.matching(NSPredicate(format: "label CONTAINS[c] %@", label)).firstMatch
+        if radio.waitForExistence(timeout: 3) {
+            radio.tap()
+            return true
+        }
+        let text = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", label)).firstMatch
+        if text.waitForExistence(timeout: 3) {
+            text.tap()
+            return true
+        }
+        let any = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", label)).firstMatch
+        if any.waitForExistence(timeout: 3) {
+            any.tap()
+            return true
+        }
+        return false
+    }
+
+    private func closeSheet(_ app: XCUIApplication) {
+        if let closeBtn = findButton(app, matching: ["Fermer", "Close", "إغلاق"], timeout: 3) {
+            closeBtn.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.45))
+        }
+    }
+
+    func testDuoPosturesAndEncreEtNuitMenu() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qcStartPath", "/hifdh?surah=97&ayah=1"]
+        app.launch()
+
+        // Wait for memorization page to load
+        let ready = findButton(
+            app,
+            matching: [
+                "Choisir un mode de récitation", "Choose recitation mode", "اختر وضع التلاوة",
+                "Maître Coranique", "Quran Teacher", "المعلم القرآني"
+            ],
+            timeout: 20
+        )
+        XCTAssertNotNil(ready, "Memorization page should load on iPhone Duo")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        attachScreenshot("01_duo_initial")
+
+        // If starting in plain mode, verify floating Encre & Nuit 5-mode popover
+        if let mic = findButton(
+            app,
+            matching: ["Choisir un mode de récitation", "Choose recitation mode", "اختر وضع التلاوة"],
+            timeout: 2
+        ) {
+            mic.tap()
+            let teacher = findButton(app, matching: ["Maître Coranique", "Quran Teacher", "المعلم القرآني"], timeout: 5)
+            XCTAssertNotNil(teacher, "Floating Encre & Nuit mode menu should open")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            attachScreenshot("02_duo_plain_menu")
+            // Tap top area to close floating popover
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        }
+
+        // Open Disposition sheet & capture
+        XCTAssertTrue(openLayoutSheet(app), "Disposition sheet should open")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        attachScreenshot("03_duo_layout_sheet")
+
+        // Switch to Pupitre (desk) and verify inline Encre & Nuit 5-mode menu in lower pane
+        XCTAssertTrue(selectLayoutOption(app, label: "Pupitre"), "Should select Pupitre (desk)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        closeSheet(app)
+        let deskTeacher = findButton(app, matching: ["Maître Coranique", "Quran Teacher", "المعلم القرآني"], timeout: 5)
+        XCTAssertNotNil(deskTeacher, "Inline Encre & Nuit 5-mode menu should appear directly in Pupitre (desk) lower pane")
+        attachScreenshot("04_duo_desk_inline")
+
+        // Switch to Landscape and check Contenu + outils (book)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        attachScreenshot("05_duo_landscape_desk")
+
+        if openLayoutSheet(app) {
+            if selectLayoutOption(app, label: "Contenu + outils") {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+                closeSheet(app)
+                let bookTeacher = findButton(app, matching: ["Maître Coranique", "Quran Teacher", "المعلم القرآني"], timeout: 5)
+                XCTAssertNotNil(bookTeacher, "Inline Encre & Nuit 5-mode menu should appear in Book (side-by-side) right pane")
+                attachScreenshot("06_duo_book_inline")
+            } else {
+                closeSheet(app)
+            }
+
+            // Restore Automatique + check Landscape plain
+            if openLayoutSheet(app) {
+                _ = selectLayoutOption(app, label: "Automatique")
+                RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+                closeSheet(app)
+                attachScreenshot("07_duo_landscape_auto")
+            }
+        }
+
+        // Restore Portrait
+        XCUIDevice.shared.orientation = .portrait
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
     }
 }

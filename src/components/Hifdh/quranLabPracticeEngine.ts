@@ -19,7 +19,7 @@ export type VoiceModel = {
     calibration: unknown;
     reference: (surah: number, ayah: number) => Promise<VoiceReference | null>;
     listen: (onChunk: (chunk: PronunciationChunk) => void, onEvent: (event: VoiceEvent) => void,
-        signal: AbortSignal, silenceMs: number, shared?: boolean, timed?: boolean) => Promise<VoiceTake>;
+        signal: AbortSignal, silenceMs: number, shared?: boolean, timed?: boolean, lightweight?: boolean) => Promise<VoiceTake>;
 };
 type VoiceClient = {
     download: (progress: (done: number,total: number) => void) => Promise<void>;
@@ -33,7 +33,7 @@ const native = registerPlugin<{
     download: () => Promise<void>;
     warm: () => Promise<{context: string; wordBar: number; tokenNames: string[]; calibration: string}>;
     reference: (verse: {surah: number; ayah: number}) => Promise<VoiceReference>;
-    startTake: (run: {id: string; silenceMs: number; shared: boolean; timed: boolean}) => Promise<void>;
+    startTake: (run: {id: string; silenceMs: number; shared: boolean; timed: boolean; lightweight?: boolean}) => Promise<void>;
     pushTake: (input: {id: string; audio: string}) => Promise<void>;
     finishTake: (run: {id: string}) => Promise<NativeResult>;
     cancelTake: (run: {id: string}) => Promise<void>;
@@ -72,7 +72,7 @@ function encodeAudio(audio: Float32Array) {
 }
 
 async function nativeTake(onChunk: (chunk: PronunciationChunk) => void, onEvent: (event: VoiceEvent) => void,
-    signal: AbortSignal, silenceMs: number, shared = false, timed = false): Promise<VoiceTake> {
+    signal: AbortSignal, silenceMs: number, shared = false, timed = false, lightweight = false): Promise<VoiceTake> {
     const id=crypto.randomUUID();
     const listeners: PluginListenerHandle[]=[];
     const cleanup=async()=>{
@@ -97,7 +97,7 @@ async function nativeTake(onChunk: (chunk: PronunciationChunk) => void, onEvent:
         }));
         signal.throwIfAborted();
         signal.addEventListener('abort',abort,{once:true});
-        await native.startTake({id,silenceMs,shared,timed});
+        await native.startTake({id,silenceMs,shared,timed,lightweight});
         return {
             cancel,
             push: shared ? audio => native.pushTake({ id, audio: encodeAudio(audio) }) : undefined,
@@ -176,14 +176,15 @@ async function connectWeb(): Promise<VoiceClient> {
                     await model.reference.fetch();
                     return model.reference.units(surah,ayah);
                 },
-                listen:async(onChunk,onEvent,signal,silenceMs,shared,timed)=>{
+                listen:async(onChunk,onEvent,signal,silenceMs,shared,timed,lightweight)=>{
                     signal.throwIfAborted();
-                    const options: NonNullable<Parameters<typeof model.listen>[0]> = {context,heads:sessionHeads,endOnSilenceMs:silenceMs,
+                    const options: NonNullable<Parameters<typeof model.listen>[0]> = {context,heads:lightweight ? ['log_probs','conf'] : sessionHeads,endOnSilenceMs:silenceMs,
                         onChunk:chunk=>onChunk({sounds:readSounds(chunk.decoded),settled:chunk.decoded.settled,
-                            firstFrame:chunk.firstFrame,endMs:chunk.endMs,early:chunk.heads.get('inter1_log_probs')??undefined,
-                            final:chunk.heads.get('log_probs')??undefined,
-                            timing:timed ? chunk.heads.get('timing_log_probs')??undefined : undefined,
-                            qalqalah:timed ? chunk.heads.get('attr_qalqalah')??undefined : undefined}),
+                            firstFrame:chunk.firstFrame,endMs:chunk.endMs,
+                            early:lightweight ? undefined : chunk.heads.get('inter1_log_probs')??undefined,
+                            final:lightweight ? undefined : chunk.heads.get('log_probs')??undefined,
+                            timing:timed && !lightweight ? chunk.heads.get('timing_log_probs')??undefined : undefined,
+                            qalqalah:timed && !lightweight ? chunk.heads.get('attr_qalqalah')??undefined : undefined}),
                         onEvent:event=>{if(event.type==='speechStarted'||event.type==='interrupted'||event.type==='ended')onEvent(event);},
                     };
                     const session = shared ? model.session(options) : await model.listen(options);

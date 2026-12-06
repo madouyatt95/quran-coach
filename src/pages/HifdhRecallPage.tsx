@@ -166,12 +166,19 @@ function Recall({
     const { lang, setLang, dir, copy } = useMemoryLang();
     const profile = useStudyPreferences(s => s.memorisation);
     const opensCoach = ['coach', 'pronunciation', 'combined', 'teacher'].includes(initialMode);
+    const opensTrack = initialMode === 'track';
+    const opensHifdh = initialMode === 'hifdh';
 
-    const [mode, setMode] = useState(initialMode === 'record' || opensCoach ? 'memory' : initialMode);
-    const [qlMode, setQlMode] = useState<ActiveQlMode>(opensCoach ? 'teacher' : null);
+    const [mode, setMode] = useState(
+        initialMode === 'record' || opensCoach ? 'memory' : opensTrack ? 'follow' : opensHifdh ? 'reveal' : initialMode,
+    );
+    const [qlMode, setQlMode] = useState<ActiveQlMode>(
+        opensCoach ? 'teacher' : opensTrack ? 'track' : opensHifdh ? 'hifdh' : null,
+    );
     const [modeMenuOpen, setModeMenuOpen] = useState(false);
     const [showTeacherIntro, setShowTeacherIntro] = useState(opensCoach);
-    const autoStartTeacherRef = useRef(false);
+    const [launchNonce, setLaunchNonce] = useState(0);
+    const autoStartTeacherRef = useRef(opensCoach || opensTrack || opensHifdh);
 
     const [panel, setPanel] = useState<null | Panel>(initialMode === 'record' ? 'library' : showReviews ? 'revisions' : null);
     const [showColors, setShowColors] = useState(false);
@@ -347,15 +354,31 @@ function Recall({
     const words = verses[ayah - 1] || [];
     const printedCount = mushafWordCount(chapter.id, ayah);
     const passageEnd = pronunciation ? chapter.count : to;
+    const currentMushafPage = pageForVerse(chapter.id, ayah) || 1;
+    const pageSurahs = (() => {
+        const keys = PAGE_MANIFEST[currentMushafPage]?.verseKeys ?? [];
+        const seen = new Map<number, number>();
+        for (const k of keys) {
+            const [s, a] = k.split(':').map(Number);
+            if (!seen.has(s)) seen.set(s, a);
+        }
+        return [...seen.entries()].map(([surahId, firstAyah]) => ({ surah: surahId, ayah: firstAyah }));
+    })();
 
     const pronunciationPractice = useQuranLabPractice({
         surah: chapter.id,
         ayah,
+        surahLength: chapter.count,
         words,
         printedWordCount: printedCount,
         preset: isTeacherMode ? 'strict' : 'strict',
         trackOnly: isTrackOnly,
         timingRules: isTeacherMode ? tajwidRules : undefined,
+        pageSurahs,
+        onSwitchSurah: (nextSurah, nextAyah) => {
+            if (!qlMode) return;
+            select(nextSurah, nextAyah, chapters[nextSurah - 1].count, qlMode, 1);
+        },
         passage: pronunciation
             ? {
                   end: passageEnd,
@@ -410,26 +433,53 @@ function Recall({
     const captionRef = captionSurah + ':' + captionAyah;
     const captionIndex = chapters[captionSurah - 1].offset + captionAyah;
 
-    // Auto-start recitation right after model prepares in Teacher / Track / Hifdh modes
-    const beginRef = useRef(() => {});
-    beginRef.current = () => {
+    // Silently pre-warm the Quran Lab model + CoreML Neural Engine as soon as the user opens /hifdh,
+    // and warm the current verse's reciter timing metadata so corrections play without network lag.
+    useEffect(() => {
+        if (pronunciationPractice.available && pronunciationPractice.status === 'idle') {
+            void pronunciationPractice.prepare();
+        }
+    }, [pronunciationPractice.available, pronunciationPractice.status]);
+
+    useEffect(() => {
+        if (!words.length) return;
+        const reciter = mushafReciter(edition.reciter).quranComId;
+        void excerpt(chapter.id, ayah, words.length, 1, 1, reciter).catch(() => undefined);
+    }, [chapter.id, ayah, words.length, edition.reciter]);
+
+    // Auto-start recitation deterministically right after mode switch / model prepare
+    const beginRef = useRef((fresh = false) => {
+        void fresh;
+    });
+    beginRef.current = (fresh = false) => {
         if (!pronunciation || !words.length) return;
         setShowTeacherIntro(false);
         if (!sessionStats.hasActiveSession() && qlMode) {
             sessionStats.beginSession(qlMode, chapter.id, ayah);
         }
-        pronunciationControls.begin();
+        if (fresh) {
+            stopExcerpts();
+            narration.prime();
+            setFindingIndex(0);
+            void pronunciationPractice.start({ printedWord: startWord });
+        } else {
+            pronunciationControls.begin();
+        }
     };
 
     useEffect(() => {
-        if (!autoStartTeacherRef.current) return;
-        if (pronunciationPractice.status === 'ready' && words.length > 0) {
+        if (!autoStartTeacherRef.current || !qlMode) return;
+        if (pronunciationPractice.status === 'idle' && pronunciationPractice.available) {
+            void pronunciationPractice.prepare();
+            return;
+        }
+        if ((pronunciationPractice.status === 'ready' || pronunciationPractice.status === 'done') && words.length > 0) {
             autoStartTeacherRef.current = false;
-            beginRef.current();
+            beginRef.current(true);
         } else if (pronunciationPractice.status === 'error') {
             autoStartTeacherRef.current = false;
         }
-    }, [pronunciationPractice.status, words.length]);
+    }, [qlMode, launchNonce, pronunciationPractice.status, pronunciationPractice.available, words.length]);
 
     const {
         recordWordProgress,
@@ -619,15 +669,25 @@ function Recall({
     }
 
     function selectRecitationStart(word: MushafWord) {
-        if (running || pronunciationBusy || word.kind !== 'word') return;
+        if (running || word.kind !== 'word') return;
         const [surah, verse] = word.verseKey.split(':').map(Number);
+        const canRetargetWhileWaiting =
+            pronunciation &&
+            pronunciationPractice.status === 'listening' &&
+            !pronunciationPractice.matchedWord &&
+            !finding &&
+            (surah !== chapter.id || verse !== ayah);
+        if (pronunciationBusy && !canRetargetWhileWaiting) return;
         stopExcerpts();
         if (surah !== chapter.id || verse < from || verse > to) {
             if (pronunciation) void pronunciationPractice.cancel();
-            select(surah, verse, chapters[surah - 1].count, qlMode === 'teacher' ? 'teacher' : 'memory', word.position);
+            select(surah, verse, chapters[surah - 1].count, qlMode ?? mode, word.position);
             return;
         }
-        if (pronunciation && pronunciationPractice.status !== 'preparing') void pronunciationPractice.cancel();
+        if (pronunciation && pronunciationPractice.status !== 'preparing') {
+            void pronunciationPractice.cancel();
+            if (canRetargetWhileWaiting) autoStartTeacherRef.current = true;
+        }
         setFindingIndex(0);
         setEvidence(emptyEvidence());
         setPhase('ready');
@@ -798,6 +858,9 @@ function Recall({
         voice.cancel();
         stopExcerpts();
         narration.prime();
+        if (['opening', 'listening', 'analyzing'].includes(pronunciationPractice.status)) {
+            void pronunciationPractice.cancel();
+        }
         setEvidence(emptyEvidence());
         setHints(new Set());
         setQlHeardWords(new Set());
@@ -810,16 +873,11 @@ function Recall({
             setShowTeacherIntro(true);
             sessionStats.beginSession('teacher', chapter.id, ayah);
             autoStartTeacherRef.current = true;
-            if (pronunciationPractice.ready) {
-                // Brief visual intro feel then auto-start immediately
-                setTimeout(() => {
-                    if (alive.current && autoStartTeacherRef.current) {
-                        autoStartTeacherRef.current = false;
-                        beginRef.current();
-                    }
-                }, 450);
-            } else {
+            setLaunchNonce(n => n + 1);
+            if (!pronunciationPractice.ready) {
                 void pronunciationPractice.prepare();
+            } else if (pronunciationPractice.status === 'error') {
+                void pronunciationPractice.cancel();
             }
             return;
         }
@@ -832,15 +890,11 @@ function Recall({
                 setQlMode('track');
                 setPhase('ready');
                 autoStartTeacherRef.current = true;
-                if (pronunciationPractice.ready) {
-                    setTimeout(() => {
-                        if (alive.current && autoStartTeacherRef.current) {
-                            autoStartTeacherRef.current = false;
-                            beginRef.current();
-                        }
-                    }, 80);
-                } else {
+                setLaunchNonce(n => n + 1);
+                if (!pronunciationPractice.ready) {
                     void pronunciationPractice.prepare();
+                } else if (pronunciationPractice.status === 'error') {
+                    void pronunciationPractice.cancel();
                 }
             } else {
                 setQlMode(null);
@@ -857,15 +911,11 @@ function Recall({
                 setQlMode('hifdh');
                 setPhase('recite');
                 autoStartTeacherRef.current = true;
-                if (pronunciationPractice.ready) {
-                    setTimeout(() => {
-                        if (alive.current && autoStartTeacherRef.current) {
-                            autoStartTeacherRef.current = false;
-                            beginRef.current();
-                        }
-                    }, 80);
-                } else {
+                setLaunchNonce(n => n + 1);
+                if (!pronunciationPractice.ready) {
                     void pronunciationPractice.prepare();
+                } else if (pronunciationPractice.status === 'error') {
+                    void pronunciationPractice.cancel();
                 }
             } else {
                 setQlMode(null);
@@ -1141,8 +1191,14 @@ function Recall({
 
     const surahDisplayName = lang === 'ar' ? chapter.name : chapter.latin;
     const isPlainLayout = layout.layout === 'plain';
+    const showPostureButton =
+        layout.device.folded || layout.device.width >= 600 || !isPlainLayout;
 
-    // Determine which frosted glass overlay sheet is currently active
+    useEffect(() => {
+        if (!isPlainLayout && modeMenuOpen) setModeMenuOpen(false);
+    }, [isPlainLayout, modeMenuOpen]);
+
+    // Determine which obsidian overlay sheet is currently active
     const showingSummary = !!sessionStats.summary && !panel;
     const showingCorrection = correctionActive && !!finding && !panel && !showingSummary;
     const showingTeacherIntro =
@@ -1153,6 +1209,10 @@ function Recall({
         !panel &&
         ['idle', 'preparing', 'ready', 'opening', 'error'].includes(practiceStatus);
     const showingActiveBar = recording && !showingCorrection && !showingTeacherIntro && !showingSummary;
+    const showInlineModeMenu =
+        !isPlainLayout && !showingActiveBar && !showingTeacherIntro && !showingCorrection && !showingSummary;
+    const showIdleCapsule =
+        !showingActiveBar && !showingSummary && !showingCorrection && (isPlainLayout || !showingTeacherIntro);
 
     const coursePrompt = prompt && (
         <div
@@ -1332,6 +1392,17 @@ function Recall({
                         </div>
 
                         <div className="ql-topbar-group">
+                            {showPostureButton && (
+                                <button
+                                    type="button"
+                                    className="ql-top-icon ql-posture-btn"
+                                    data-active={!isPlainLayout || undefined}
+                                    aria-label={copy.menu.layout}
+                                    onClick={() => openPanel('layout')}
+                                >
+                                    <PanelsTopLeft size={20} />
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 className="ql-top-icon"
@@ -1356,7 +1427,7 @@ function Recall({
                     <RecallBook
                         surah={chapter.id}
                         ayah={visibleAyah}
-                        busy={running || pronunciationBusy || !!prompt}
+                        busy={running || (pronunciationBusy && (pronunciationPractice.matchedWord || !!finding || pronunciationPractice.status !== 'listening')) || !!prompt}
                         state={wordState}
                         layout={layout}
                         onSpread={setSpread}
@@ -1380,21 +1451,23 @@ function Recall({
 
                 <PupitreBottom aria-label={copy.openModes}>
                     <div className="memory-dock-anchor ql-dock-anchor">
-                        {/* Floating glass overlays (Teacher Intro / Strict Correction / Session Summary) */}
+                        {/* Obsidian Encre & Nuit overlays (Teacher Intro / Strict Correction / Session Summary) */}
                         {glassOverlay}
 
-                        {/* Floating 5-mode glassmorphism popover above the mic */}
-                        <RecitationModeMenu
-                            open={modeMenuOpen}
-                            dir={dir}
-                            copy={copy}
-                            disabledWords={!words.length}
-                            quranLabAvailable={pronunciationPractice.available}
-                            onSelect={selectFloatingMode}
-                            onClose={() => setModeMenuOpen(false)}
-                        />
+                        {/* Floating 5-mode popover in plain mode (closed / flat single or double page) */}
+                        {isPlainLayout && (
+                            <RecitationModeMenu
+                                open={modeMenuOpen}
+                                dir={dir}
+                                copy={copy}
+                                disabledWords={!words.length}
+                                quranLabAvailable={pronunciationPractice.available}
+                                onSelect={selectFloatingMode}
+                                onClose={() => setModeMenuOpen(false)}
+                            />
+                        )}
 
-                        {/* Emerald-green active listening bar OR warm parchment idle capsule bar */}
+                        {/* Active listening pill OR idle capsule bar (navigation strip in desk/book) */}
                         {showingActiveBar ? (
                             <ActiveRecitationBar
                                 lang={lang}
@@ -1411,8 +1484,12 @@ function Recall({
                                 }}
                                 onStop={stopActiveSession}
                             />
-                        ) : !showingSummary && !showingCorrection ? (
-                            <nav className="ql-idle-capsule" aria-label={copy.menu.title} dir={dir}>
+                        ) : showIdleCapsule ? (
+                            <nav
+                                className={`ql-idle-capsule${isPlainLayout ? '' : ' is-split'}`}
+                                aria-label={copy.menu.title}
+                                dir={dir}
+                            >
                                 <div className="ql-capsule-side">
                                     <button
                                         type="button"
@@ -1436,21 +1513,23 @@ function Recall({
                                     </button>
                                 </div>
 
-                                <button
-                                    type="button"
-                                    className="ql-capsule-mic"
-                                    aria-label={copy.openModes}
-                                    aria-expanded={modeMenuOpen}
-                                    onClick={() => {
-                                        if (showingTeacherIntro) {
-                                            closePronunciation(false);
-                                        } else {
-                                            setModeMenuOpen(v => !v);
-                                        }
-                                    }}
-                                >
-                                    <Mic size={22} strokeWidth={2.1} />
-                                </button>
+                                {isPlainLayout && (
+                                    <button
+                                        type="button"
+                                        className="ql-capsule-mic"
+                                        aria-label={copy.openModes}
+                                        aria-expanded={modeMenuOpen}
+                                        onClick={() => {
+                                            if (showingTeacherIntro) {
+                                                closePronunciation(false);
+                                            } else {
+                                                setModeMenuOpen(v => !v);
+                                            }
+                                        }}
+                                    >
+                                        <Mic size={22} strokeWidth={2.1} />
+                                    </button>
+                                )}
 
                                 <div className="ql-capsule-side is-end">
                                     {audioRunning ? (
@@ -1486,6 +1565,20 @@ function Recall({
                                 </div>
                             </nav>
                         ) : null}
+
+                        {/* Inline 5-mode Encre & Nuit menu docked directly inside PupitreBottom in desk/book postures */}
+                        {!isPlainLayout && (
+                            <RecitationModeMenu
+                                open={showInlineModeMenu}
+                                inline
+                                dir={dir}
+                                copy={copy}
+                                disabledWords={!words.length}
+                                quranLabAvailable={pronunciationPractice.available}
+                                onSelect={selectFloatingMode}
+                                onClose={() => setModeMenuOpen(false)}
+                            />
+                        )}
                     </div>
 
                     {pronunciation && (

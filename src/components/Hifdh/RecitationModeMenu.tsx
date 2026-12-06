@@ -6,6 +6,7 @@ export type RecitationModeId = 'track' | 'teacher' | 'hifdh' | 'listen' | 'recor
 
 interface RecitationModeMenuProps {
     open: boolean;
+    inline?: boolean;
     dir: 'rtl' | 'ltr';
     copy: MemoryCopy;
     disabledWords?: boolean;
@@ -16,6 +17,7 @@ interface RecitationModeMenuProps {
 
 export function RecitationModeMenu({
     open,
+    inline = false,
     dir,
     copy,
     disabledWords,
@@ -26,13 +28,13 @@ export function RecitationModeMenu({
     const panelRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        if (!open) return;
+        if (!open || inline) return;
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') onClose();
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [open, onClose]);
+    }, [open, inline, onClose]);
 
     if (!open) return null;
 
@@ -88,6 +90,61 @@ export function RecitationModeMenu({
         },
     ];
 
+    const panel = (
+        <div
+            ref={panelRef}
+            className={`ql-mode-popover${inline ? ' is-inline' : ''}`}
+            role="menu"
+            dir={dir}
+            aria-label={copy.openModes}
+        >
+            <div className="ql-mode-heading">{copy.openModes}</div>
+
+            <div className="ql-mode-primary-list">
+                {primaryItems.map(item => (
+                    <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        className="ql-mode-item is-primary"
+                        data-mode={item.id}
+                        data-tone={item.tone}
+                        disabled={item.disabled}
+                        onClick={() => onSelect(item.id)}
+                    >
+                        <span className="ql-mode-icon" aria-hidden="true">
+                            {item.icon}
+                        </span>
+                        <span className="ql-mode-label">{item.label}</span>
+                        <ChevronRight size={16} className="ql-mode-chevron" aria-hidden="true" />
+                    </button>
+                ))}
+            </div>
+
+            <div className="ql-mode-secondary-grid">
+                {secondaryItems.map(item => (
+                    <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        className="ql-mode-tile"
+                        data-mode={item.id}
+                        data-tone={item.tone}
+                        disabled={item.disabled}
+                        onClick={() => onSelect(item.id)}
+                    >
+                        <span className="ql-mode-icon" aria-hidden="true">
+                            {item.icon}
+                        </span>
+                        <span className="ql-mode-label">{item.label}</span>
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+
+    if (inline) return panel;
+
     return (
         <div
             className="ql-mode-backdrop"
@@ -95,56 +152,7 @@ export function RecitationModeMenu({
                 if (e.target === e.currentTarget) onClose();
             }}
         >
-            <div
-                ref={panelRef}
-                className="ql-mode-popover"
-                role="menu"
-                dir={dir}
-                aria-label={copy.openModes}
-            >
-                <div className="ql-mode-heading">{copy.openModes}</div>
-
-                <div className="ql-mode-primary-list">
-                    {primaryItems.map(item => (
-                        <button
-                            key={item.id}
-                            type="button"
-                            role="menuitem"
-                            className="ql-mode-item is-primary"
-                            data-mode={item.id}
-                            data-tone={item.tone}
-                            disabled={item.disabled}
-                            onClick={() => onSelect(item.id)}
-                        >
-                            <span className="ql-mode-icon" aria-hidden="true">
-                                {item.icon}
-                            </span>
-                            <span className="ql-mode-label">{item.label}</span>
-                            <ChevronRight size={16} className="ql-mode-chevron" aria-hidden="true" />
-                        </button>
-                    ))}
-                </div>
-
-                <div className="ql-mode-secondary-grid">
-                    {secondaryItems.map(item => (
-                        <button
-                            key={item.id}
-                            type="button"
-                            role="menuitem"
-                            className="ql-mode-tile"
-                            data-mode={item.id}
-                            data-tone={item.tone}
-                            disabled={item.disabled}
-                            onClick={() => onSelect(item.id)}
-                        >
-                            <span className="ql-mode-icon" aria-hidden="true">
-                                {item.icon}
-                            </span>
-                            <span className="ql-mode-label">{item.label}</span>
-                        </button>
-                    ))}
-                </div>
-            </div>
+            {panel}
         </div>
     );
 }

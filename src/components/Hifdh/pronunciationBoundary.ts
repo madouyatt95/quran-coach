@@ -85,7 +85,7 @@ export function nextVerseBoundary(current: Reference, next: Reference, sounds: r
     nextStartsWithWasl: boolean, afterRepair = false): VerseBoundary | undefined {
     const expected = current.phonemes;
     if (!expected.length || !next.phonemes.length) return undefined;
-    const tolerance = Math.min(4, Math.floor(expected.length / 7));
+    const tolerance = expected.length >= 4 ? Math.max(1, Math.min(4, Math.floor(expected.length / 7))) : 0;
     const openings = openingsFor(next, nextStartsWithWasl, 5);
     const relevant = (part: Reference, id: number) => part.vowelsOnly ? id >= 31 && id <= 36 : id >= 2 && id <= 29;
     const heard: Anchor[] = [];
@@ -123,7 +123,12 @@ export function nextVerseBoundary(current: Reference, next: Reference, sounds: r
         }
         if (last < expected.length) row[last + 1] = tolerance + 1;
         [previous, row] = [row, previous];
-        if (i < Math.max(tail, Math.ceil(expected.length * .55)) || !matchedTail(tail, i)) continue;
+        const exactTail = matchedTail(tail, i);
+        // At waqf on a short/final cluster (e.g. وَٱلْعَصْرِ -> صْ رْ), the final unvoiced consonant can be dropped.
+        const waqfDroppedFinal = !exactTail && expected.length >= 4 && i >= expected.length - 1
+            && heard[i - 1]?.id === expected[expected.length - 2]
+            && (expected.length < 5 || heard[i - 2]?.id === expected[expected.length - 3]);
+        if (i < Math.max(tail, Math.ceil(expected.length * .55)) || (!exactTail && !waqfDroppedFinal)) continue;
         const distance = i < expected.length - tolerance ? Infinity : previous[expected.length];
         const start: Anchor[] = [];
         for (let at = heard[i - 1].index + 1; at < sounds.length && start.length < 6; at++) {
@@ -146,8 +151,10 @@ export function nextVerseBoundary(current: Reference, next: Reference, sounds: r
                 || gap >= 340 && followsOmittedOpening(next, start, openings, afterRepair));
         const clearTail = matchedTail(expected.length <= 8 ? tail : 3, i, .9);
         const verifiedEnding = distance === 0 || clearTail && distance <= Math.min(2, Math.floor(expected.length / 13));
-        const normal = distance <= tolerance && (exactOpening || changedOpening
-            || omittedOpening && verifiedEnding && (afterRepair || gap >= 340));
+        const normal = waqfDroppedFinal
+            ? distance <= 1 && (strongOpening || (exactOpening && gap >= 180))
+            : distance <= tolerance && (exactOpening || changedOpening
+                || omittedOpening && verifiedEnding && (afterRepair || gap >= 340));
         // A distinctive next opening and a matching tail can recover the
         // boundary even when the learner skipped an internal word.
         const recovered = !normal && clearTail && (strongOpening || omittedOpening && gap >= 340)

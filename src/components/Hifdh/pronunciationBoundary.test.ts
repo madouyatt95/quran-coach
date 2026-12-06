@@ -147,3 +147,20 @@ it('requires independent anchors when the model merges the repeated opening cons
     expect(omittedBeforeNextVerse(ending,next,folded.slice(0,5),false,{ repeatsAtVerseStart:true })).toBe(false);
     expect(omittedBeforeNextVerse(ending,next,[...hear([2,31,7,31,9]), ...folded],false,{ repeatsAtVerseStart:true })).toBe(false);
 });
+
+it('detects the verse boundary after a short waqf-clipped verse like Al-Asr 103:1 (وَٱلْعَصْرِ)', () => {
+    // 103:1 وَٱلْعَصْرِ -> [28,31,24,19,31,15,11] (5 consonants), final ر (11) unvoiced/dropped at waqf
+    const alAsr1 = pronunciationReference([28, 31, 24, 19, 31, 15, 11], 1);
+    // 103:2 إِنَّ ٱلْإِنسَـٰنَ لَفِى خُسْرٍ
+    const alAsr2 = pronunciationReference([2, 32, 26, 31, 1, 24, 2, 32, 26, 13, 34, 26, 31, 1, 24, 31, 21, 35, 1, 8, 33, 13, 11], 1);
+    const clippedV1 = [28, 31, 24, 19, 31, 15]; // final ر dropped
+    const startV2 = [2, 32, 26, 31, 24, 2, 32, 26, 13, 34, 26];
+    const stream = [...clippedV1, ...startV2].map((id, i) => ({
+        id,
+        firstMs: i * 90 + (i >= clippedV1.length ? 300 : 0),
+        lastMs: i * 90 + 50 + (i >= clippedV1.length ? 300 : 0),
+        confidence: 0.96,
+    }));
+    expect(nextVerseBoundary(alAsr1, alAsr2, stream, false))
+        .toEqual({ offset: clippedV1.length, omittedOpening: false });
+});

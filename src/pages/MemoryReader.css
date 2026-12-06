@@ -1265,9 +1265,13 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   box-shadow: inset 0 1px rgba(154, 134, 100, 0.38), inset 0 -1px rgba(154, 134, 100, 0.38);
 }
 
+.ql-mushaf-shell .memory-book .iq-word {
+  transition: background-color 110ms ease-out, box-shadow 110ms ease-out;
+}
+
 .ql-mushaf-shell .memory-book .iq-word.iq-word-tracked,
 .ql-mushaf-shell .memory-book .iq-word[data-reciting-word="true"] {
-  background: rgba(24, 150, 112, 0.11);
+  background: rgba(24, 150, 112, 0.14);
   box-shadow: inset 0 -3.5px 0 var(--ql-blue-track);
   outline: none;
   border-radius: 5px;
@@ -2477,6 +2481,396 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
   border-radius: 9px;
   font-size: 0.8rem;
   font-weight: 700;
+}
+
+/* ==========================================================================
+   iPhone Duo & Multi-Posture Support ("Encre & Nuit")
+   - Closed Portrait / Landscape (plain)
+   - Unfolded Flat Portrait / Landscape 2-Page Spread (plain)
+   - Folded Horizontal / Tabletop (desk: Mushaf top, Encre & Nuit console bottom)
+   - Folded Vertical / Side-by-Side (book: Mushaf left, Encre & Nuit console right)
+   ========================================================================== */
+
+/* Active posture toggle in topbar on Duo / wide screens */
+.ql-topbar .ql-posture-btn[data-active="true"] {
+  color: var(--ql-green-bright);
+  background: rgba(47, 196, 151, 0.16);
+  border: 1px solid rgba(47, 196, 151, 0.36);
+}
+
+/* iPhone Duo corner/side status bar clearance (never overridden by .ql-topbar) */
+html[data-native-corner-status="true"] .ql-topbar {
+  padding-top: 6px;
+  padding-left: max(12px, var(--native-header-left, 0px), env(safe-area-inset-left, 0px));
+  padding-right: max(12px, var(--native-header-right, 0px), env(safe-area-inset-right, 0px));
+}
+
+/* In book posture, topbar sits on the LEFT pane only; right corner clearance belongs to .pupitre-lower */
+html[data-native-corner-status="true"] .ql-mushaf-shell .pupitre-root[data-pupitre-layout="book"] .ql-topbar {
+  padding-left: max(10px, var(--native-header-left, 0px), env(safe-area-inset-left, 0px));
+  padding-right: 10px;
+}
+
+/* Override legacy purple Console.css + eliminate wasted 64px top padding in split Duo modes */
+.ql-mushaf-shell > .pupitre-root:not([data-pupitre-layout="plain"]) {
+  background: #0d1115 !important;
+  color: var(--ql-glass-ink);
+}
+
+.ql-mushaf-shell > .pupitre-root:not([data-pupitre-layout="plain"]) > .pupitre-upper {
+  padding: 0 !important;
+  background: radial-gradient(ellipse at 50% 25%, var(--memory-halo) 0, var(--memory-base) 76%) !important;
+}
+
+.ql-mushaf-shell > .pupitre-root:not([data-pupitre-layout="plain"]) > .pupitre-divider {
+  background: #090c10 !important;
+}
+
+.ql-mushaf-shell > .pupitre-root:not([data-pupitre-layout="plain"]) > .pupitre-divider > span {
+  background: rgba(245, 239, 228, 0.24) !important;
+}
+
+.ql-mushaf-shell > .pupitre-root:not([data-pupitre-layout="plain"]) > .pupitre-lower {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: linear-gradient(180deg, #14191f 0%, #101419 100%) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.09) !important;
+  box-shadow: none !important;
+  color: var(--ql-glass-ink);
+  padding: 10px max(14px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+}
+
+.ql-mushaf-shell > .pupitre-root[data-pupitre-layout="book"] > .pupitre-lower {
+  border-top: 0 !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.09) !important;
+  padding-top: max(14px, env(safe-area-inset-top, 0px));
+}
+
+html[data-native-corner-status="true"] .ql-mushaf-shell > .pupitre-root[data-pupitre-layout="book"] > .pupitre-lower {
+  padding-top: 10px;
+  padding-right: max(14px, var(--native-header-right, 0px), env(safe-area-inset-right, 0px));
+}
+
+.ql-mushaf-shell .pupitre-console-heading {
+  width: min(100%, 620px);
+  margin: 0 auto 2px;
+  color: #8b949e;
+  font-weight: 700;
+}
+
+.ql-mushaf-shell .pupitre-console-light {
+  background: var(--ql-green);
+  box-shadow: 0 0 10px rgba(47, 196, 151, 0.55);
+}
+
+.ql-mushaf-shell > .pupitre-root:not([data-pupitre-layout="plain"]) .ql-dock-anchor {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 620px);
+  margin-inline: auto;
+}
+
+/* Compact 2-sided navigation capsule in desk / book postures (no redundant mic) */
+.ql-idle-capsule.is-split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 48px;
+  padding: 4px 8px;
+  border-radius: 16px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.ql-idle-capsule.is-split .ql-capsule-side:first-child {
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.08);
+  padding-inline-end: 6px;
+}
+
+.ql-idle-capsule.is-split .ql-capsule-side.is-end {
+  padding-inline-start: 6px;
+}
+
+.ql-idle-capsule.is-split .ql-capsule-meta {
+  min-height: 38px;
+}
+
+/* Inline 5-mode Encre & Nuit panel inside PupitreBottom (desk & book) */
+.ql-mode-popover.is-inline {
+  width: 100%;
+  max-width: 100%;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(21, 25, 29, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: none;
+}
+
+.ql-mode-popover.is-inline .ql-mode-heading {
+  display: none;
+}
+
+/* Desk posture (half-screen bottom): wide 2-column primary row + 3 compact tiles */
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-mode-popover.is-inline {
+  padding: 10px;
+  gap: 8px;
+}
+
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-mode-popover.is-inline .ql-mode-primary-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-mode-popover.is-inline .ql-mode-item {
+  min-height: 48px;
+  padding: 8px 12px;
+  font-size: 0.9rem;
+}
+
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-mode-popover.is-inline .ql-mode-tile {
+  min-height: 56px;
+  padding: 7px 6px;
+  gap: 4px;
+}
+
+@media (max-width: 460px) {
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-mode-popover.is-inline .ql-mode-item {
+    gap: 8px;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+  }
+
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-mode-popover.is-inline .ql-mode-chevron {
+    display: none;
+  }
+}
+
+/* Compact docked sheets inside desk half-screen */
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-glass-sheet {
+  padding: 12px 14px;
+  gap: 10px;
+  border-radius: 18px;
+  margin-bottom: 0;
+  box-shadow: none;
+}
+
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-sheet-handle {
+  display: none;
+}
+
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-teacher-info-card {
+  padding: 10px 12px;
+  font-size: 0.84rem;
+}
+
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-context-word {
+  padding: 6px 11px;
+  font-size: clamp(1.35rem, 4.4vw, 1.8rem);
+}
+
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-score-ring,
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-score-ring svg {
+  width: 64px;
+  height: 64px;
+}
+
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="desk"] .ql-summary-hero {
+  padding: 12px;
+  gap: 12px;
+}
+
+/* Book posture (tall right pane): comfortable full-width docked sheets */
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="book"] .ql-glass-sheet {
+  margin-bottom: 0;
+  border-radius: 20px;
+  box-shadow: none;
+}
+
+.ql-mushaf-shell .pupitre-root[data-pupitre-layout="book"] .ql-sheet-handle {
+  display: none;
+}
+
+/* Encre & Nuit styling for desk quick actions & current verse strip */
+.ql-mushaf-shell .memory-desk-actions {
+  width: min(100%, 620px);
+  margin: 0 auto;
+  gap: 6px;
+}
+
+.ql-mushaf-shell .memory-desk-actions button {
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #1c2228;
+  color: #d8dee6;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.ql-mushaf-shell .memory-desk-actions button:active {
+  background: #262e36;
+}
+
+.ql-mushaf-shell .memory-desk-passage {
+  margin: 0 auto;
+  padding: 8px 6px;
+  border-top: 0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #f5efe4;
+}
+
+.ql-mushaf-shell .memory-desk-passage > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  min-height: 38px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #9aa4af;
+  cursor: pointer;
+}
+
+.ql-mushaf-shell .memory-desk-passage [lang="ar"] {
+  font-size: 1.38rem;
+  line-height: 1.5;
+  color: #f2e4c7;
+}
+
+/* Cohesive Encre & Nuit theme for MemorySheet (<dialog>) on Memorization page */
+body:has(.ql-mushaf-shell) .memory-sheet {
+  --memory-sheet-bg: #15191d;
+  --memory-sheet-card: #1e242a;
+  --memory-sheet-border: rgba(255, 255, 255, 0.11);
+  --memory-sheet-ink: #f5efe4;
+  --memory-sheet-muted: #98a2ad;
+  --memory-sheet-selected: rgba(47, 196, 151, 0.18);
+  --memory-sheet-accent: #5be0b7;
+  color-scheme: dark;
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.56);
+  box-sizing: border-box;
+}
+
+body:has(.ql-mushaf-shell) .memory-sheet .pupitre-personal-layout p,
+body:has(.ql-mushaf-shell) .memory-sheet .pupitre-personal-layout small,
+body:has(.ql-mushaf-shell) .memory-sheet .pupitre-layout-choices legend,
+body:has(.ql-mushaf-shell) .memory-sheet .pupitre-layout-cards small {
+  color: var(--memory-sheet-muted);
+}
+
+body:has(.ql-mushaf-shell) .memory-sheet .pupitre-layout-choices label {
+  border-color: var(--memory-sheet-border);
+  background: var(--memory-sheet-card);
+  color: var(--memory-sheet-ink);
+}
+
+body:has(.ql-mushaf-shell) .memory-sheet .pupitre-layout-choices label:has(input:checked) {
+  border-color: rgba(47, 196, 151, 0.55);
+  background: rgba(47, 196, 151, 0.15);
+}
+
+body:has(.ql-mushaf-shell) .memory-sheet .pupitre-layout-choices input {
+  accent-color: #2fc497;
+}
+
+body:has(.ql-mushaf-shell) .memory-sheet .layout-preview {
+  stroke: #8b949e;
+}
+
+body:has(.ql-mushaf-shell) .memory-sheet .layout-preview-frame {
+  fill: rgba(255, 255, 255, 0.04);
+  stroke: rgba(255, 255, 255, 0.2);
+}
+
+body:has(.ql-mushaf-shell) .memory-sheet .pupitre-layout-cards label:has(input:checked) .layout-preview {
+  stroke: #5be0b7;
+}
+
+body:has(.ql-mushaf-shell) .memory-sheet .pupitre-personal-layout input[type="range"] {
+  accent-color: #2fc497;
+}
+
+/* Wide unfolded flat screen (portrait or 2-page landscape spread) */
+@media (min-width: 640px) and (min-height: 541px) {
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-dock-anchor {
+    width: min(100%, 580px);
+  }
+
+  .ql-mushaf-shell .ql-mode-popover:not(.is-inline) {
+    width: min(100%, 420px);
+  }
+}
+
+/* Compact Landscape plain mode (closed Duo or standard iPhone rotated horizontally) */
+@media (orientation: landscape) and (max-height: 540px) {
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-topbar {
+    padding-top: max(4px, env(safe-area-inset-top, 0px));
+    padding-bottom: 2px;
+  }
+
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-topbar .ql-top-icon,
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-more-pill,
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-progress-badge {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+  }
+
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-idle-capsule,
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-active-bar {
+    min-height: 48px;
+    padding: 4px 10px;
+  }
+
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-capsule-mic {
+    width: 48px;
+    height: 38px;
+  }
+
+  .ql-mushaf-shell .ql-mode-backdrop {
+    padding: 8px 16px calc(62px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .ql-mushaf-shell .ql-mode-popover:not(.is-inline) {
+    width: min(100%, 600px);
+    padding: 10px 12px;
+    gap: 8px;
+    border-radius: 18px;
+  }
+
+  .ql-mushaf-shell .ql-mode-popover:not(.is-inline) .ql-mode-primary-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ql-mushaf-shell .ql-mode-popover:not(.is-inline) .ql-mode-item {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 0.88rem;
+  }
+
+  .ql-mushaf-shell .ql-mode-popover:not(.is-inline) .ql-mode-tile {
+    min-height: 54px;
+    padding: 6px;
+    gap: 4px;
+  }
+
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-glass-sheet {
+    max-width: 620px;
+    max-height: calc(100dvh - 16px);
+    padding: 12px 16px;
+    gap: 8px;
+    border-radius: 18px;
+  }
+
+  .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-sheet-handle {
+    display: none;
+  }
 }
 
 /* ---------- Animations ---------- */

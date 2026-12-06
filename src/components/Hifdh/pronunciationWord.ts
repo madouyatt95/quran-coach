@@ -159,7 +159,7 @@ export function matchRepeatedWord(practice: WordPractice, sounds: readonly Heard
             const sound = heard[n].sound;
             const matches = sameSound(unit,sound.id,n<prefix)
                 || practice.qalqalah && n!==focus && isBriefVowel(unit,sound,heard[n+1]?.sound);
-            return matches && confident(sound,focus<0 ? .65 : n===focus ? .85 : .55);
+            return matches && confident(sound,focus<0 ? .52 : n===focus ? .74 : .45);
         })) {
             const first=heard[prefix].index;
             const consumed=heard[units.length - 1].index + 1;

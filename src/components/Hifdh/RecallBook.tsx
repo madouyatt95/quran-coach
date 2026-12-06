@@ -56,8 +56,14 @@ export function RecallBook({surah,ayah,state,layout,onVerse,onHint,busy,onStudy,
                     ?? reader.querySelector('[data-word-key="'+practiceVerse+':1"]')));
             if (!target) return;
             const word=target.getBoundingClientRect();
-            if (word.top<frame.top+6 || word.bottom>frame.bottom-6) {
-                reader.scrollTop+=word.top-frame.top-Math.max(0,(frame.height-word.height)/2);
+            const bottomMargin=Math.min(72, frame.height*0.2);
+            if (word.top<frame.top+8 || word.bottom>frame.bottom-bottomMargin) {
+                const nextTop=Math.max(0, reader.scrollTop+word.top-frame.top-Math.max(0,(frame.height-word.height)*0.38));
+                if (typeof reader.scrollTo==='function') {
+                    reader.scrollTo({ top: nextTop, behavior: 'smooth' });
+                } else {
+                    reader.scrollTop=nextTop;
+                }
             }
         };
         align();

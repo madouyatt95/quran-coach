@@ -349,4 +349,59 @@ describe('strictMultiWordOmission (Maître Coranique)', () => {
         const clean = makeChunk(alQadr1.phonemes, alQadr1.phonemes.length).sounds;
         expect(strictMultiWordOmission(alQadr1, clean)).toBeUndefined();
     });
+
+    it('detects hesitating on a word (starting 1-2 consonants then pausing and skipping to the next word)', () => {
+        // Al-Qadr 97:1: [w1: 2,26] [w2: 2,26,12,24,26,27] [w3: 21] [w4: 24,29,24,4] [w5: 24,22,9,11]
+        // Learner says w1, starts w2 with [2, 26], hesitates 600ms, then skips w2+w3 and jumps to w4 [24, 29, 24, 4]
+        const seq = [2, 26, 2, 26, 24, 29, 24, 4];
+        const sounds = seq.map((id, i) => ({
+            id,
+            firstMs: i * 100 + (i >= 4 ? 600 : 0),
+            lastMs: i * 100 + 60 + (i >= 4 ? 600 : 0),
+            confidence: 0.74,
+        }));
+        expect(strictMultiWordOmission(alQadr1, sounds)).toEqual({ word: 2, incomplete: true });
+    });
+
+    it('detects skipping a word after pausing and repeating the preceding word', () => {
+        // Al-Humazah 104:1: [w1: 28,29,24] [w2: 24,23,24] [w3: 27,25,12,4] [w4: 24,25,12,4]
+        const humazah1 = pronunciationReference([
+            28,31,29,24,33, 1,
+            24,32,23,33,24,32, 1,
+            27,33,25,31,12,31,4,32, 1,
+            24,33,25,31,12,31,4,32,
+        ], 1);
+        // Says w1, pauses 900ms, repeats w1, hesitates on w2 [24], pauses 600ms, skips w2 -> says w3 + w4
+        const seq = [28,29,24, 28,29,24, 24, 27,25,12,4, 24,25,12,4];
+        const sounds = seq.map((id, i) => {
+            const extraPause = (i >= 3 ? 900 : 0) + (i >= 7 ? 600 : 0);
+            return { id, firstMs: i * 100 + extraPause, lastMs: i * 100 + 60 + extraPause, confidence: 0.72 };
+        });
+        expect(strictMultiWordOmission(humazah1, sounds)).toEqual({ word: 2, incomplete: true });
+
+        // Clean mid-verse breath pause (1s after w2 with 1 soft consonant) must NOT false-flag
+        const cleanBreath = [28,29,24, 24,23,24, 27,25,12,4, 24,25,12,4];
+        const breathSounds = cleanBreath.map((id, i) => {
+            const extraPause = i >= 6 ? 1000 : 0;
+            return { id, firstMs: i * 100 + extraPause, lastMs: i * 100 + 60 + extraPause, confidence: i === 5 ? 0.62 : 0.85 };
+        });
+        expect(strictMultiWordOmission(humazah1, breathSounds)).toBeUndefined();
+    });
+
+    it('skips Basmala before a 1-word verse 1 like Al-Asr (وَٱلْعَصْرِ)', () => {
+        // Modeled on Al-Asr 103:1: وَٱلْعَصْرِ -> consonants [28, 24, 19, 15, 11]
+        const alAsr1 = pronunciationReference([28, 31, 24, 19, 31, 15, 11, 32], 1);
+        const basmala = [3, 32, 13, 25, 32, 24, 34, 27, 32, 11, 31, 7, 25, 34, 26, 32, 11, 31, 7, 35, 25];
+        const verse1 = [28, 31, 24, 19, 31, 15, 11, 32];
+        const sounds = [...basmala, ...verse1].map((id, i) => ({
+            id,
+            firstMs: i * 160 + (i >= basmala.length ? 300 : 0),
+            lastMs: i * 160 + 100 + (i >= basmala.length ? 300 : 0),
+            confidence: 0.95,
+        }));
+        expect(pronunciationOnset(alAsr1, sounds, sounds.length, true)).toBe(basmala.length);
+        // Without Basmala, offset stays 0
+        const direct = verse1.map((id, i) => ({ id, firstMs: i * 120, lastMs: i * 120 + 80, confidence: 0.95 }));
+        expect(pronunciationOnset(alAsr1, direct, direct.length, true)).toBe(0);
+    });
 });

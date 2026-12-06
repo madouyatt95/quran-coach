@@ -81,6 +81,8 @@ final class QuranLabVoicePlugin: CAPPlugin, CAPBridgedPlugin {
             do {
                 let ready = try await client.model()
                 model = ready
+                // Ensure the 114-surah local reference table is fetched & open once at warm time
+                try? await ready.reference?.fetch()
                 let tokens = ready.tokens
                 call.resolve([
                     "context": ready.defaultContext,
@@ -88,6 +90,16 @@ final class QuranLabVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                     "tokenNames": (0..<tokens.count).map(tokens.name),
                     "calibration": ready.calibration.flatMap { String(data: $0.data, encoding: .utf8) } ?? ""
                 ])
+                // Promote Apple Neural Engine (CoreML) in the background while idle
+                Task.detached(priority: .utility) { [weak self] in
+                    let busy = await MainActor.run { self?.take != nil }
+                    guard !busy else { return }
+                    if let backend = try? await ready.prepareAccelerator(timeout: 90) {
+                        #if DEBUG
+                        NSLog("[QL-TRACE] accelerator=%@", backend.description)
+                        #endif
+                    }
+                }
             } catch {
                 reject(call, error)
             }
@@ -120,16 +132,24 @@ final class QuranLabVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("Modèle indisponible", "model_missing")
                 return
             }
-            guard take == nil else {
-                call.reject("Une prise est encore ouverte", "session_open")
-                return
+            if let previous = take {
+                previous.cancelled = true
+                previous.stopForwarding()
+                if let prevSession = previous.session {
+                    await prevSession.cancel()
+                }
+                close(previous)
             }
             let run = Take(id: id, shared: call.getBool("shared") ?? false)
             let timed = call.getBool("timed") ?? false
-            let silenceMs = min(8000, max(1000, call.getInt("silenceMs") ?? 2600))
+            let lightweight = call.getBool("lightweight") ?? false
+            let silenceMs = min(30000, max(1000, call.getInt("silenceMs") ?? 2600))
             take = run
             do {
-                let options = TajweedSessionOptions(context: model.defaultContext, endOnSilenceMs: silenceMs)
+                var options = TajweedSessionOptions(context: model.defaultContext, endOnSilenceMs: silenceMs)
+                if lightweight {
+                    options.heads = ["log_probs", "conf"]
+                }
                 let session = run.shared ? try await model.session(options: options) : try await model.listen(options: options)
                 guard !run.cancelled else {
                     await session.cancel()
@@ -144,11 +164,13 @@ final class QuranLabVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                         var data: JSObject = ["id": id, "sounds": chunk.decoded.tokens.map(Self.sound),
                                               "settled": chunk.decoded.settled, "firstFrame": chunk.firstFrame,
                                               "endMs": chunk.endMs]
-                        if let early = chunk.heads["inter1_log_probs"] { data["early"] = Self.headPacket(early) }
-                        if let final = chunk.heads["log_probs"] { data["final"] = Self.headPacket(final) }
-                        if timed {
-                            if let timing = chunk.heads["timing_log_probs"] { data["timing"] = Self.headPacket(timing) }
-                            if let qalqalah = chunk.heads["attr_qalqalah"] { data["qalqalah"] = Self.headPacket(qalqalah) }
+                        if !lightweight {
+                            if let early = chunk.heads["inter1_log_probs"] { data["early"] = Self.headPacket(early) }
+                            if let final = chunk.heads["log_probs"] { data["final"] = Self.headPacket(final) }
+                            if timed {
+                                if let timing = chunk.heads["timing_log_probs"] { data["timing"] = Self.headPacket(timing) }
+                                if let qalqalah = chunk.heads["attr_qalqalah"] { data["qalqalah"] = Self.headPacket(qalqalah) }
+                            }
                         }
                         self?.notifyListeners("takeChunk", data: data)
                     }

@@ -38,7 +38,7 @@ export async function loadQuranLabAnnotationRows(surah: number, signal: AbortSig
         if (!response.ok) return undefined;
         const rows: QuranLabAnnotationRow[] = await response.json();
         if (!Array.isArray(rows) || signal.aborted) return undefined;
-        if (annotationCache.size>=8) annotationCache.delete(annotationCache.keys().next().value!);
+        if (annotationCache.size>=24) annotationCache.delete(annotationCache.keys().next().value!);
         annotationCache.set(surah,rows);
         return rows;
     } catch {
