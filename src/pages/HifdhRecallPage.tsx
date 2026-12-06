@@ -37,6 +37,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
     ArrowLeft,
+    BarChart3,
     ChevronLeft,
     ChevronRight,
     BookOpen,
@@ -73,7 +74,9 @@ import { TeacherIntroSheet } from '../components/Hifdh/TeacherIntroSheet';
 import { ActiveRecitationBar } from '../components/Hifdh/ActiveRecitationBar';
 import { CoachCorrectionSheet, type CorrectionTurnPhase } from '../components/Hifdh/CoachCorrectionSheet';
 import { CoachSummarySheet } from '../components/Hifdh/CoachSummarySheet';
+import { RecitationDashboardSheet } from '../components/Hifdh/RecitationDashboardSheet';
 import { useCoachSessionStats, type CoachMistake } from '../components/Hifdh/useCoachSessionStats';
+import { useCoachHistoryStore } from '../stores/coachHistoryStore';
 import './HifdhRecallPage.css';
 import './MemoryReader.css';
 
@@ -137,10 +140,11 @@ type Panel =
     | 'text'
     | 'tajwid'
     | 'tajwid-rules'
-    | 'revisions';
+    | 'revisions'
+    | 'dashboard';
 
 type Prompt = { kind: 'duo' | 'link'; model: number; target: number; stage: 'playing' | 'waiting' | 'recording' | 'review' };
-type ActiveQlMode = null | 'teacher' | 'track' | 'hifdh';
+type ActiveQlMode = null | 'teacher' | 'track' | 'hifdh' | 'exam';
 
 const STRICT_TAJWID_DEFAULTS: TajwidCoachOptions = { madd: true, qalqalah: true };
 
@@ -168,17 +172,18 @@ function Recall({
     const opensCoach = ['coach', 'pronunciation', 'combined', 'teacher'].includes(initialMode);
     const opensTrack = initialMode === 'track';
     const opensHifdh = initialMode === 'hifdh';
+    const opensExam = initialMode === 'exam';
 
     const [mode, setMode] = useState(
-        initialMode === 'record' || opensCoach ? 'memory' : opensTrack ? 'follow' : opensHifdh ? 'reveal' : initialMode,
+        initialMode === 'record' || opensCoach || opensExam ? 'memory' : opensTrack ? 'follow' : opensHifdh ? 'reveal' : initialMode,
     );
     const [qlMode, setQlMode] = useState<ActiveQlMode>(
-        opensCoach ? 'teacher' : opensTrack ? 'track' : opensHifdh ? 'hifdh' : null,
+        opensCoach ? 'teacher' : opensExam ? 'exam' : opensTrack ? 'track' : opensHifdh ? 'hifdh' : null,
     );
     const [modeMenuOpen, setModeMenuOpen] = useState(false);
     const [showTeacherIntro, setShowTeacherIntro] = useState(opensCoach);
     const [launchNonce, setLaunchNonce] = useState(0);
-    const autoStartTeacherRef = useRef(opensCoach || opensTrack || opensHifdh);
+    const autoStartTeacherRef = useRef(opensCoach || opensTrack || opensHifdh || opensExam);
 
     const [panel, setPanel] = useState<null | Panel>(initialMode === 'record' ? 'library' : showReviews ? 'revisions' : null);
     const [showColors, setShowColors] = useState(false);
@@ -350,7 +355,9 @@ function Recall({
     const running = voice.status !== 'idle';
     const pronunciation = qlMode !== null;
     const isTeacherMode = qlMode === 'teacher';
+    const isExamMode = qlMode === 'exam';
     const isTrackOnly = qlMode === 'track' || qlMode === 'hifdh';
+    const historySessionsCount = useCoachHistoryStore(s => s.sessions.length);
     const words = verses[ayah - 1] || [];
     const printedCount = mushafWordCount(chapter.id, ayah);
     const passageEnd = pronunciation ? chapter.count : to;
@@ -371,13 +378,25 @@ function Recall({
         surahLength: chapter.count,
         words,
         printedWordCount: printedCount,
-        preset: isTeacherMode ? 'strict' : 'strict',
+        preset: 'strict',
         trackOnly: isTrackOnly,
-        timingRules: isTeacherMode ? tajwidRules : undefined,
+        nonStop: isExamMode,
+        timingRules: isTeacherMode || isExamMode ? tajwidRules : undefined,
         pageSurahs,
         onSwitchSurah: (nextSurah, nextAyah) => {
             if (!qlMode) return;
             select(nextSurah, nextAyah, chapters[nextSurah - 1].count, qlMode, 1);
+        },
+        onPassiveFinding: (targetVerse, passiveFinding, verseWordCount) => {
+            const vWords = verses[targetVerse - 1] ?? [];
+            const [firstTok, lastTok] = recognitionRange(chapter.id + ':' + targetVerse, passiveFinding.word);
+            const wordText = vWords.slice(Math.max(0, firstTok - 1), lastTok).join(' ') || vWords[passiveFinding.word - 1] || '';
+            sessionStats.recordMistake(chapter.id, targetVerse, passiveFinding.word, wordText, passiveFinding, {
+                wordCount: verseWordCount || mushafWordCount(chapter.id, targetVerse),
+            });
+        },
+        onMistakeClip: (targetVerse, targetWord, clipUrl) => {
+            sessionStats.attachMistakeClip(chapter.id, targetVerse, targetWord, clipUrl);
         },
         passage: pronunciation
             ? {
@@ -390,7 +409,7 @@ function Recall({
                   },
               }
             : undefined,
-        omissions: isTeacherMode ? 'strict' : undefined,
+        omissions: isTeacherMode || isExamMode ? 'strict' : undefined,
     });
 
     const pronunciationBusy = pronunciation && ['opening', 'listening', 'analyzing'].includes(pronunciationPractice.status);
@@ -492,7 +511,13 @@ function Recall({
     // Track read words & reveal masked words in Hifdh mode when QuranLab advances
     useEffect(() => {
         if (!pronunciation || !livePosition) return;
-        recordWordProgress(chapter.id, livePosition.ayah, livePosition.word, startWord);
+        recordWordProgress(
+            chapter.id,
+            livePosition.ayah,
+            livePosition.word,
+            startWord,
+            mushafWordCount(chapter.id, livePosition.ayah),
+        );
         if (qlMode === 'hifdh') {
             setQlHeardWords(prev => {
                 const nextSet = new Set(prev);
@@ -523,8 +548,11 @@ function Recall({
         const printedPos = pronunciationPractice.matchesPrint
             ? activeFinding.word
             : printedRecallWord(chapter.id + ':' + ayah, activeFinding.word);
-        recordMistake(chapter.id, ayah, printedPos, wordText, activeFinding);
-    }, [isTeacherMode, pronunciationPractice.correction?.finding, pronunciationPractice.matchesPrint, chapter.id, ayah, words, recordMistake]);
+        recordMistake(chapter.id, ayah, printedPos, wordText, activeFinding, {
+            wordCount: printedCount,
+            userClipUrl: pronunciationPractice.correction?.clipUrl,
+        });
+    }, [isTeacherMode, pronunciationPractice.correction?.finding, pronunciationPractice.correction?.clipUrl, pronunciationPractice.matchesPrint, chapter.id, ayah, words, printedCount, recordMistake]);
 
     // Mark word as corrected when user succeeds in repeating it
     useEffect(() => {
@@ -816,6 +844,7 @@ function Recall({
         tajwid: copy.menu.tajwid,
         'tajwid-rules': copy.menu.tajwid,
         revisions: copy.menu.revisions,
+        dashboard: copy.dashboard.title,
     };
 
     const level = edition.level;
@@ -872,6 +901,22 @@ function Recall({
             setQlMode('teacher');
             setShowTeacherIntro(true);
             sessionStats.beginSession('teacher', chapter.id, ayah);
+            autoStartTeacherRef.current = true;
+            setLaunchNonce(n => n + 1);
+            if (!pronunciationPractice.ready) {
+                void pronunciationPractice.prepare();
+            } else if (pronunciationPractice.status === 'error') {
+                void pronunciationPractice.cancel();
+            }
+            return;
+        }
+
+        if (id === 'exam') {
+            setMode('memory');
+            setPhase('ready');
+            setQlMode('exam');
+            setShowTeacherIntro(false);
+            sessionStats.beginSession('exam', chapter.id, ayah);
             autoStartTeacherRef.current = true;
             setLaunchNonce(n => n + 1);
             if (!pronunciationPractice.ready) {
@@ -1186,7 +1231,7 @@ function Recall({
         return '';
     })();
 
-    const activeBarMode: 'teacher' | 'track' | 'hifdh' =
+    const activeBarMode: 'teacher' | 'track' | 'hifdh' | 'exam' =
         qlMode ?? (mode === 'reveal' ? 'hifdh' : 'track');
 
     const surahDisplayName = lang === 'ar' ? chapter.name : chapter.latin;
@@ -1311,6 +1356,18 @@ function Recall({
                     last={lastFindingToken}
                     finding={finding}
                     phase={turnPhase}
+                    userClipUrl={pronunciationPractice.correction?.clipUrl}
+                    onCompare={() => {
+                        const url = pronunciationPractice.correction?.clipUrl;
+                        if (!url) {
+                            void pronunciationControls.replay();
+                            return;
+                        }
+                        const audio = new Audio(url);
+                        audio.onended = () => void pronunciationControls.replay();
+                        audio.onerror = () => void pronunciationControls.replay();
+                        void audio.play().catch(() => void pronunciationControls.replay());
+                    }}
                     onReplay={() => void pronunciationControls.replay()}
                     onRetry={beginFromDock}
                     onSkip={handleSkipCorrection}
@@ -1327,6 +1384,11 @@ function Recall({
                         sessionStats.clearSummary();
                         setPhase('ready');
                     }}
+                    onOpenDashboard={() => {
+                        sessionStats.clearSummary();
+                        openPanel('dashboard');
+                    }}
+                    onDismissMistake={sessionStats.dismissMistake}
                     onListenMistake={listenMistakeWord}
                     onJumpToMistake={mistake => {
                         sessionStats.clearSummary();
@@ -1392,6 +1454,15 @@ function Recall({
                         </div>
 
                         <div className="ql-topbar-group">
+                            <button
+                                type="button"
+                                className="ql-top-icon ql-dashboard-btn"
+                                data-has-data={historySessionsCount > 0 || undefined}
+                                aria-label={copy.dashboard.buttonLabel}
+                                onClick={() => openPanel('dashboard')}
+                            >
+                                <BarChart3 size={19} />
+                            </button>
                             {showPostureButton && (
                                 <button
                                     type="button"
@@ -1477,6 +1548,7 @@ function Recall({
                                 ayah={visibleAyah}
                                 recentText={recentArabicSnippet}
                                 mode={activeBarMode}
+                                passiveCount={sessionStats.liveMistakeCount}
                                 showHint={qlMode === 'hifdh' || mode === 'reveal'}
                                 hintDisabled={next < 0}
                                 onHint={() => {
@@ -1659,6 +1731,7 @@ function Recall({
                     {!isPlainLayout && !showingCorrection && !showingSummary && !showingTeacherIntro && (
                         <>
                             <div className="memory-desk-actions">
+                                {links('dashboard', copy.dashboard.tabProfile, <BarChart3 />)}
                                 {links('settings', copy.menu.settings, <SlidersHorizontal />)}
                                 {links('player', copy.menu.player, <Headphones />)}
                                 {links('library', copy.menu.library, <ListMusic />)}
@@ -1694,6 +1767,22 @@ function Recall({
 
             {panel && !repair && (
                 <MemorySheet key={panel} title={titles[panel]} onClose={() => setPanel(null)} onBack={panel === 'tajwid-rules' ? () => setPanel('tajwid') : undefined}>
+                    {panel === 'dashboard' && (
+                        <RecitationDashboardSheet
+                            lang={lang}
+                            dir={dir}
+                            copy={copy}
+                            onListenWord={(s, a, w) => {
+                                const url = quranWordAudioUrl(`${s}:${a}`, w);
+                                if (!url) return;
+                                void listen(() => [{ url, from: 0, label: copy.summary.listenWord, verseKey: `${s}:${a}` }]);
+                            }}
+                            onJumpToPassage={(s, a, w) => {
+                                setPanel(null);
+                                select(s, a, chapters[s - 1].count, 'memory', w);
+                            }}
+                        />
+                    )}
                     {panel === 'menu' && (
                         <div className="ql-menu-panel" dir={dir}>
                             {/* FR / EN / AR Language switcher (without Wolof) */}

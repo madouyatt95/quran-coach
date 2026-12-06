@@ -16,21 +16,109 @@ final class QuranLabVoicePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "pushTake", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "finishTake", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelTake", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "extractClip", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "trace", returnType: CAPPluginReturnPromise)
     ]
 
     @MainActor private var client: TajweedClient?
     @MainActor private var model: TajweedModel?
     @MainActor private var take: Take?
+    @MainActor private var lastRingBuffer: VoiceRingBuffer?
+
+    private final class VoiceRingBuffer: @unchecked Sendable {
+        private let lock = NSLock()
+        private let targetRate = 16_000
+        private let capacity = 16_000 * 60
+        private var buffer: [Int16]
+        private var totalWritten: Int64 = 0
+        private var phase: Double = 0
+
+        init() {
+            buffer = [Int16](repeating: 0, count: 16_000 * 60)
+        }
+
+        func append(_ samples: [Float], sampleRate: Double) {
+            guard !samples.isEmpty else { return }
+            let rate = sampleRate > 1000 ? sampleRate : 48_000
+            let step = max(1.0, rate / Double(targetRate))
+            lock.lock()
+            defer { lock.unlock() }
+            var idx = phase
+            let count = Double(samples.count)
+            while idx < count {
+                let s = samples[Int(idx)]
+                let clamped = max(-1.0, min(1.0, s))
+                let pcm = Int16(clamped * 32767.0)
+                buffer[Int(totalWritten % Int64(capacity))] = pcm
+                totalWritten += 1
+                idx += step
+            }
+            phase = idx - count
+        }
+
+        func wavSlice(fromMs: Int, toMs: Int) -> Data? {
+            lock.lock()
+            let written = totalWritten
+            if written < 800 {
+                lock.unlock()
+                return nil
+            }
+            let oldest = max(Int64(0), written - Int64(capacity))
+            let reqStart = Int64(max(0, fromMs)) * Int64(targetRate) / 1000
+            let reqEnd = Int64(max(fromMs + 250, toMs)) * Int64(targetRate) / 1000
+            let start = max(oldest, min(reqStart, written - 800))
+            let maxSamples = Int64(targetRate) * 45 / 10 // 4.5s max
+            let end = min(written, max(start + 800, min(reqEnd, start + maxSamples)))
+            let n = Int(end - start)
+            if n <= 0 {
+                lock.unlock()
+                return nil
+            }
+            var pcm = [Int16](repeating: 0, count: n)
+            for i in 0..<n {
+                pcm[i] = buffer[Int((start + Int64(i)) % Int64(capacity))]
+            }
+            lock.unlock()
+
+            let dataBytes = UInt32(n * 2)
+            var wav = Data(capacity: 44 + Int(dataBytes))
+            func appendU32(_ v: UInt32) {
+                var le = v.littleEndian
+                withUnsafeBytes(of: &le) { wav.append(contentsOf: $0) }
+            }
+            func appendU16(_ v: UInt16) {
+                var le = v.littleEndian
+                withUnsafeBytes(of: &le) { wav.append(contentsOf: $0) }
+            }
+            wav.append(contentsOf: [0x52, 0x49, 0x46, 0x46]) // RIFF
+            appendU32(36 + dataBytes)
+            wav.append(contentsOf: [0x57, 0x41, 0x56, 0x45]) // WAVE
+            wav.append(contentsOf: [0x66, 0x6D, 0x74, 0x20]) // fmt 
+            appendU32(16)
+            appendU16(1) // PCM
+            appendU16(1) // mono
+            appendU32(UInt32(targetRate))
+            appendU32(UInt32(targetRate * 2))
+            appendU16(2)
+            appendU16(16)
+            wav.append(contentsOf: [0x64, 0x61, 0x74, 0x61]) // data
+            appendU32(dataBytes)
+            pcm.withUnsafeBytes { wav.append(contentsOf: $0) }
+            return wav
+        }
+    }
 
     @MainActor
     private final class Take {
         let id: String
         let shared: Bool
         var session: TajweedSession?
+        var mic: Microphone?
+        var ringBuffer: VoiceRingBuffer?
         var cancelled = false
         var chunks: Task<Void, Never>?
         var events: Task<Void, Never>?
+        var micPump: Task<Void, Never>?
 
         init(id: String, shared: Bool) {
             self.id = id
@@ -40,6 +128,9 @@ final class QuranLabVoicePlugin: CAPPlugin, CAPBridgedPlugin {
         func stopForwarding() {
             chunks?.cancel()
             events?.cancel()
+            micPump?.cancel()
+            mic?.stop()
+            mic = nil
         }
     }
 
@@ -143,6 +234,7 @@ final class QuranLabVoicePlugin: CAPPlugin, CAPBridgedPlugin {
             let run = Take(id: id, shared: call.getBool("shared") ?? false)
             let timed = call.getBool("timed") ?? false
             let lightweight = call.getBool("lightweight") ?? false
+            let captureAudio = (call.getBool("captureAudio") ?? false) && !run.shared && !lightweight
             let silenceMs = min(30000, max(1000, call.getInt("silenceMs") ?? 2600))
             take = run
             do {
@@ -150,7 +242,27 @@ final class QuranLabVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                 if lightweight {
                     options.heads = ["log_probs", "conf"]
                 }
-                let session = run.shared ? try await model.session(options: options) : try await model.listen(options: options)
+                let session: TajweedSession
+                if captureAudio {
+                    let mic = Microphone()
+                    let stream = try await mic.samples()
+                    let rate = mic.sampleRate > 0 ? mic.sampleRate : 48_000
+                    options.sampleRate = rate
+                    let ring = VoiceRingBuffer()
+                    run.mic = mic
+                    run.ringBuffer = ring
+                    lastRingBuffer = ring
+                    session = try await model.session(options: options)
+                    run.micPump = Task.detached(priority: .userInitiated) {
+                        for await samples in stream {
+                            if Task.isCancelled { break }
+                            ring.append(samples, sampleRate: rate)
+                            try? session.push(samples)
+                        }
+                    }
+                } else {
+                    session = run.shared ? try await model.session(options: options) : try await model.listen(options: options)
+                }
                 guard !run.cancelled else {
                     await session.cancel()
                     close(run)
@@ -232,6 +344,20 @@ final class QuranLabVoicePlugin: CAPPlugin, CAPBridgedPlugin {
             } catch {
                 reject(call, error)
             }
+        }
+    }
+
+    @objc func extractClip(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            let ring = take?.ringBuffer ?? lastRingBuffer
+            guard let ring else {
+                call.resolve(["wavBase64": ""])
+                return
+            }
+            let fromMs = max(0, (call.getInt("fromMs") ?? 0) - 220)
+            let toMs = max(fromMs + 400, (call.getInt("toMs") ?? (fromMs + 1500)) + 280)
+            let base64 = ring.wavSlice(fromMs: fromMs, toMs: toMs)?.base64EncodedString() ?? ""
+            call.resolve(["wavBase64": base64])
         }
     }
 

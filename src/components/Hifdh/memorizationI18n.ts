@@ -68,6 +68,7 @@ export interface MemoryCopy {
         track: string;
         teacher: string;
         hifdh: string;
+        exam: string;
         listen: string;
         record: string;
     };
@@ -157,8 +158,60 @@ export interface MemoryCopy {
         backToSummary: string;
         statusCorrected: string;
         statusSkipped: string;
+        statusDismissed: string;
         listenWord: string;
+        compareVoice: string;
+        playingMyVoice: string;
+        playingReciter: string;
+        iReadItRight: string;
         practiceAgain: string;
+        openDashboard: string;
+    };
+
+    // Personal recitation tracking dashboard (Profile, Recurring Words, Surahs, Sessions)
+    dashboard: {
+        buttonLabel: string;
+        title: string;
+        tabProfile: string;
+        tabWords: string;
+        tabSurahs: string;
+        tabSessions: string;
+        emptyTitle: string;
+        emptySubtitle: string;
+        statSessions: string;
+        statWords: string;
+        statAccuracy: string;
+        statMinutes: string;
+        confusionsTitle: string;
+        confusionsEmpty: string;
+        vowelConfusionsTitle: string;
+        strengthsTitle: string;
+        strengthsItem: (rule: string, words: string) => string;
+        maddGaugeTitle: string;
+        maddShort: string;
+        maddBalanced: string;
+        maddLong: string;
+        maddSummary: (shortC: string, longC: string) => string;
+        omissionsTitle: string;
+        omissionsMemory: string;
+        omissionsReading: string;
+        omissionsStart: string;
+        omissionsMiddle: string;
+        omissionsEnd: string;
+        wordsEmpty: string;
+        wordsCount: (count: string) => string;
+        surahsEmpty: string;
+        surahStatusReview: string;
+        surahStatusLearning: string;
+        surahStatusSolid: string;
+        surahFragileWords: (count: string) => string;
+        surahDueCards: (count: string) => string;
+        surahDaysAgo: (days: string) => string;
+        surahToday: string;
+        surahReviewAction: string;
+        sessionsEmpty: string;
+        clearAll: string;
+        ruleNames: Record<'letter' | 'haraka' | 'word' | 'madd' | 'shadda' | 'qalqalah', string>;
     };
 
     // More menu & sheets
@@ -203,6 +256,7 @@ export const MEMORY_COPY: Record<MemoryLang, MemoryCopy> = {
             track: 'Suivi de lecture',
             teacher: 'Maître Coranique',
             hifdh: 'Révision du Hifdh',
+            exam: 'Bilan sans coupure',
             listen: 'Mémorisation par écoute',
             record: 'Enregistrer ma récitation',
         },
@@ -291,8 +345,66 @@ export const MEMORY_COPY: Record<MemoryLang, MemoryCopy> = {
             backToSummary: 'Retour au bilan',
             statusCorrected: 'Corrigé',
             statusSkipped: 'Passé',
+            statusDismissed: 'Validé par toi',
             listenWord: 'Écouter',
+            compareVoice: 'Comparer',
+            playingMyVoice: 'Ta voix…',
+            playingReciter: 'Récitateur…',
+            iReadItRight: 'J’ai bien prononcé',
             practiceAgain: 'Reprendre ici',
+            openDashboard: 'Voir mon suivi',
+        },
+
+        dashboard: {
+            buttonLabel: 'Mon suivi et mes fautes',
+            title: 'Suivi & Profil de récitation',
+            tabProfile: 'Profil',
+            tabWords: 'Mots',
+            tabSurahs: 'Sourates',
+            tabSessions: 'Séances',
+            emptyTitle: 'Aucune séance enregistrée',
+            emptySubtitle: 'Lance Maître Coranique, Révision du Hifdh ou Bilan sans coupure pour construire ton profil personnel.',
+            statSessions: 'Séances',
+            statWords: 'Mots lus',
+            statAccuracy: 'Précision',
+            statMinutes: 'Minutes',
+            confusionsTitle: 'Confusions de lettres récurrentes',
+            confusionsEmpty: 'Aucune confusion récurrente détectée pour le moment.',
+            vowelConfusionsTitle: 'Confusions de voyelles (Harakât)',
+            strengthsTitle: 'Ce qui va bien',
+            strengthsItem: (rule, words) => `${rule} · 0 faute sur ${words} mots`,
+            maddGaugeTitle: 'Équilibre des durées de Madd',
+            maddShort: 'Trop court',
+            maddBalanced: 'Équilibré',
+            maddLong: 'Trop long',
+            maddSummary: (shortC, longC) => `${shortC} raccourci(s) · ${longC} allongé(s)`,
+            omissionsTitle: 'Carte des oublis',
+            omissionsMemory: 'De mémoire',
+            omissionsReading: 'En lisant',
+            omissionsStart: 'Début',
+            omissionsMiddle: 'Milieu',
+            omissionsEnd: 'Fin de verset',
+            wordsEmpty: 'Aucun mot fragile recensé — continue ainsi !',
+            wordsCount: count => `${count}×`,
+            surahsEmpty: 'Récite une sourate pour suivre sa maîtrise et tes priorités de révision.',
+            surahStatusReview: 'À réviser',
+            surahStatusLearning: 'En cours',
+            surahStatusSolid: 'Solide',
+            surahFragileWords: count => `${count} mot${Number(count) > 1 ? 's' : ''} à revoir`,
+            surahDueCards: count => `${count} verset${Number(count) > 1 ? 's' : ''} dû${Number(count) > 1 ? 's' : ''}`,
+            surahDaysAgo: days => `il y a ${days} j`,
+            surahToday: 'aujourd’hui',
+            surahReviewAction: 'Réviser',
+            sessionsEmpty: 'Aucune séance dans l’historique.',
+            clearAll: 'Effacer l’historique',
+            ruleNames: {
+                letter: 'Lettres',
+                haraka: 'Voyelles',
+                word: 'Omissions',
+                madd: 'Madd',
+                shadda: 'Chadda',
+                qalqalah: 'Qalqala',
+            },
         },
 
         menu: {
@@ -335,6 +447,7 @@ export const MEMORY_COPY: Record<MemoryLang, MemoryCopy> = {
             track: 'Read tracking',
             teacher: 'Quran Teacher',
             hifdh: 'Hifdh Review',
+            exam: 'Non-stop Exam',
             listen: 'Listen & Memorize',
             record: 'Record my recitation',
         },
@@ -423,8 +536,66 @@ export const MEMORY_COPY: Record<MemoryLang, MemoryCopy> = {
             backToSummary: 'Back to summary',
             statusCorrected: 'Corrected',
             statusSkipped: 'Skipped',
+            statusDismissed: 'Marked right',
             listenWord: 'Listen',
+            compareVoice: 'Compare',
+            playingMyVoice: 'Your voice…',
+            playingReciter: 'Reciter…',
+            iReadItRight: 'I read it right',
             practiceAgain: 'Resume here',
+            openDashboard: 'View progress',
+        },
+
+        dashboard: {
+            buttonLabel: 'Recitation progress & mistakes',
+            title: 'Recitation Profile & Tracking',
+            tabProfile: 'Profile',
+            tabWords: 'Words',
+            tabSurahs: 'Surahs',
+            tabSessions: 'Sessions',
+            emptyTitle: 'No sessions recorded yet',
+            emptySubtitle: 'Start Quran Teacher, Hifdh Review, or Non-stop Exam to build your personal Tajweed profile.',
+            statSessions: 'Sessions',
+            statWords: 'Words',
+            statAccuracy: 'Accuracy',
+            statMinutes: 'Minutes',
+            confusionsTitle: 'Recurring letter confusions',
+            confusionsEmpty: 'No recurring letter confusions so far.',
+            vowelConfusionsTitle: 'Vowel confusions (Harakat)',
+            strengthsTitle: 'What is going well',
+            strengthsItem: (rule, words) => `${rule} · 0 mistakes in ${words} words`,
+            maddGaugeTitle: 'Madd length balance',
+            maddShort: 'Too short',
+            maddBalanced: 'Balanced',
+            maddLong: 'Too long',
+            maddSummary: (shortC, longC) => `${shortC} shortened · ${longC} lengthened`,
+            omissionsTitle: 'Omission map',
+            omissionsMemory: 'From memory',
+            omissionsReading: 'While reading',
+            omissionsStart: 'Start',
+            omissionsMiddle: 'Middle',
+            omissionsEnd: 'Verse end',
+            wordsEmpty: 'No recurring fragile words yet — keep going!',
+            wordsCount: count => `${count}×`,
+            surahsEmpty: 'Recite any surah to track mastery and revision priority.',
+            surahStatusReview: 'Due now',
+            surahStatusLearning: 'Learning',
+            surahStatusSolid: 'Solid',
+            surahFragileWords: count => `${count} word${Number(count) > 1 ? 's' : ''} to review`,
+            surahDueCards: count => `${count} due verse${Number(count) > 1 ? 's' : ''}`,
+            surahDaysAgo: days => `${days}d ago`,
+            surahToday: 'today',
+            surahReviewAction: 'Review',
+            sessionsEmpty: 'No sessions in history.',
+            clearAll: 'Clear history',
+            ruleNames: {
+                letter: 'Letters',
+                haraka: 'Vowels',
+                word: 'Omissions',
+                madd: 'Madd',
+                shadda: 'Shaddah',
+                qalqalah: 'Qalqalah',
+            },
         },
 
         menu: {
@@ -467,6 +638,7 @@ export const MEMORY_COPY: Record<MemoryLang, MemoryCopy> = {
             track: 'تتبع القراءة',
             teacher: 'المعلم القرآني',
             hifdh: 'مراجعة الحفظ',
+            exam: 'اختبار بلا توقف',
             listen: 'الحفظ بالسماع',
             record: 'سجّل تلاوتي',
         },
@@ -554,8 +726,66 @@ export const MEMORY_COPY: Record<MemoryLang, MemoryCopy> = {
             backToSummary: 'العودة للملخص',
             statusCorrected: 'صُحّحت',
             statusSkipped: 'تم التخطي',
+            statusDismissed: 'اعتُمدت صحيحة',
             listenWord: 'استمع',
+            compareVoice: 'قارن صوتي',
+            playingMyVoice: 'صوتك…',
+            playingReciter: 'القارئ…',
+            iReadItRight: 'قرأتها صحيحاً',
             practiceAgain: 'ابدأ من هنا',
+            openDashboard: 'عرض المتابعة',
+        },
+
+        dashboard: {
+            buttonLabel: 'متابعة التلاوة والأخطاء',
+            title: 'ملف التلاوة والأخطاء',
+            tabProfile: 'الملف',
+            tabWords: 'الكلمات',
+            tabSurahs: 'السور',
+            tabSessions: 'الجلسات',
+            emptyTitle: 'لا توجد جلسات مسجلة بعد',
+            emptySubtitle: 'ابدأ المعلم القرآني أو مراجعة الحفظ أو الاختبار لبناء ملفك الشخصي.',
+            statSessions: 'جلسات',
+            statWords: 'كلمات',
+            statAccuracy: 'الدقة',
+            statMinutes: 'دقائق',
+            confusionsTitle: 'التباسات الحروف المتكررة',
+            confusionsEmpty: 'لا توجد التباسات متكررة حتى الآن.',
+            vowelConfusionsTitle: 'التباسات الحركات',
+            strengthsTitle: 'نقاط القوة',
+            strengthsItem: (rule, words) => `${rule} · بدون أخطاء في ${words} كلمة`,
+            maddGaugeTitle: 'توازن مقادير المدّ',
+            maddShort: 'قصير',
+            maddBalanced: 'متوازن',
+            maddLong: 'طويل',
+            maddSummary: (shortC, longC) => `${shortC} قصر · ${longC} إطالة`,
+            omissionsTitle: 'خريطة النسيان',
+            omissionsMemory: 'من الحفظ',
+            omissionsReading: 'من المصحف',
+            omissionsStart: 'البداية',
+            omissionsMiddle: 'الوسط',
+            omissionsEnd: 'نهاية الآية',
+            wordsEmpty: 'لا توجد كلمات متكررة الأخطاء — واصل!',
+            wordsCount: count => `${count}×`,
+            surahsEmpty: 'اتلُ أي سورة لمتابعة إتقانها وأولوية المراجعة.',
+            surahStatusReview: 'للمراجعة',
+            surahStatusLearning: 'قيد الإتقان',
+            surahStatusSolid: 'متقنة',
+            surahFragileWords: count => `${count} كلمات للمراجعة`,
+            surahDueCards: count => `${count} آيات مستحقة`,
+            surahDaysAgo: days => `منذ ${days} أيام`,
+            surahToday: 'اليوم',
+            surahReviewAction: 'راجع',
+            sessionsEmpty: 'لا توجد جلسات في السجل.',
+            clearAll: 'مسح السجل',
+            ruleNames: {
+                letter: 'الحروف',
+                haraka: 'الحركات',
+                word: 'النسيان',
+                madd: 'المدّ',
+                shadda: 'الشدّة',
+                qalqalah: 'القلقلة',
+            },
         },
 
         menu: {

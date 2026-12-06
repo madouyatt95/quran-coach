@@ -101,6 +101,7 @@ final class MemorizationCoachUITests: XCTestCase {
         let expectMinCorrections = Int(env["QC_EXPECT_MIN_CORRECTIONS"] ?? "0") ?? 0
         let expectAyah = env["QC_EXPECT_AYAH"]
         let openMistakes = env["QC_OPEN_MISTAKES"] == "1"
+        let dismissFirst = env["QC_DISMISS_FIRST"] == "1"
 
         let app = XCUIApplication()
         app.launchArguments = ["-qcStartPath", startPath]
@@ -112,6 +113,7 @@ final class MemorizationCoachUITests: XCTestCase {
             switch mode {
             case "track": return ["Suivi de lecture", "Read tracking", "تتبع القراءة"]
             case "hifdh": return ["Révision du Hifdh", "Hifdh Review", "مراجعة الحفظ"]
+            case "exam": return ["Bilan sans coupure", "Non-stop Exam", "تقييم بلا توقف"]
             default: return ["Maître Coranique", "Quran Teacher", "المعلم القرآني"]
             }
         }()
@@ -257,9 +259,18 @@ final class MemorizationCoachUITests: XCTestCase {
             let errBtn = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Erreurs'")).firstMatch
             if errBtn.exists {
                 safeTap(errBtn)
-                RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+                RunLoop.current.run(until: Date().addingTimeInterval(1.1))
                 attachScreenshot(String(format: "%02d_summary_errors", shotIndex))
                 NSLog("[UITEST] EXPANDED_SUMMARY_ERRORS")
+                if dismissFirst {
+                    let dismissBtn = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'bien prononc'")).firstMatch
+                    if dismissBtn.waitForExistence(timeout: 3) {
+                        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+                        safeTap(dismissBtn)
+                        NSLog("[UITEST] TAPPED_DISMISS_MISTAKE")
+                        RunLoop.current.run(until: Date().addingTimeInterval(1.8))
+                    }
+                }
             }
         }
 

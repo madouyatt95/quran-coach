@@ -37,6 +37,8 @@ interface CoachCorrectionSheetProps {
     last: number;
     finding: PracticeFinding;
     phase: CorrectionTurnPhase;
+    userClipUrl?: string;
+    onCompare?: () => void;
     onReplay: () => void;
     onRetry: () => void;
     onSkip: () => void;
@@ -84,6 +86,8 @@ export function CoachCorrectionSheet({
     last,
     finding,
     phase,
+    userClipUrl,
+    onCompare,
     onReplay,
     onRetry,
     onSkip,
@@ -155,16 +159,30 @@ export function CoachCorrectionSheet({
                     </span>
                     <h2 id={titleId}>{headerTitle}</h2>
                 </div>
-                <button
-                    type="button"
-                    className="ql-correction-replay-btn"
-                    disabled={busy}
-                    onClick={onReplay}
-                    aria-label={copy.correction.replayWord}
-                    title={copy.correction.replayWord}
-                >
-                    <Volume2 size={18} />
-                </button>
+                <div className="ql-correction-head-actions">
+                    {userClipUrl && onCompare && (
+                        <button
+                            type="button"
+                            className="ql-correction-compare-btn"
+                            disabled={busy}
+                            onClick={onCompare}
+                            aria-label={copy.summary.compareVoice}
+                        >
+                            <AudioLines size={15} />
+                            <span>{copy.summary.compareVoice}</span>
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        className="ql-correction-replay-btn"
+                        disabled={busy}
+                        onClick={onReplay}
+                        aria-label={copy.correction.replayWord}
+                        title={copy.correction.replayWord}
+                    >
+                        <Volume2 size={18} />
+                    </button>
+                </div>
             </header>
 
             {/* Diagnostic card (rose for Lahn, warm amber for Tajwid) */}

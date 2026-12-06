@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { AudioLines, Brain, ChevronRight, Disc, Ear, GraduationCap } from 'lucide-react';
+import { AudioLines, Brain, ChevronRight, ClipboardCheck, Disc, Ear, GraduationCap } from 'lucide-react';
 import type { MemoryCopy } from './memorizationI18n';
 
-export type RecitationModeId = 'track' | 'teacher' | 'hifdh' | 'listen' | 'record';
+export type RecitationModeId = 'track' | 'teacher' | 'hifdh' | 'exam' | 'listen' | 'record';
 
 interface RecitationModeMenuProps {
     open: boolean;
@@ -64,7 +64,7 @@ export function RecitationModeMenu({
     const secondaryItems: Array<{
         id: RecitationModeId;
         label: string;
-        tone: 'gold' | 'ear' | 'rec';
+        tone: 'gold' | 'exam' | 'ear' | 'rec';
         icon: React.ReactNode;
         disabled?: boolean;
     }> = [
@@ -74,6 +74,13 @@ export function RecitationModeMenu({
             tone: 'gold',
             icon: <AudioLines size={19} strokeWidth={2.1} />,
             disabled: disabledWords,
+        },
+        {
+            id: 'exam',
+            label: copy.modes.exam,
+            tone: 'exam',
+            icon: <ClipboardCheck size={19} strokeWidth={2.1} />,
+            disabled: disabledWords || !quranLabAvailable,
         },
         {
             id: 'listen',

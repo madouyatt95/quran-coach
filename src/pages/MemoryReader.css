@@ -1479,7 +1479,7 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-mode-secondary-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2871,6 +2871,655 @@ body:has(.ql-mushaf-shell) .memory-sheet .pupitre-personal-layout input[type="ra
   .ql-mushaf-shell .pupitre-root[data-pupitre-layout="plain"] .ql-sheet-handle {
     display: none;
   }
+}
+
+/* ---------- Exam Mode, Compare Voice, False-Positive Dismiss & Dashboard (Encre & Nuit) ---------- */
+.ql-mode-tile[data-tone="exam"] .ql-mode-icon {
+  background: rgba(129, 140, 248, 0.16);
+  color: #a5b4fc;
+}
+
+.ql-dashboard-btn {
+  position: relative;
+}
+
+.ql-dashboard-btn[data-has-data]::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #2fc497;
+  box-shadow: 0 0 0 2px rgba(22, 26, 29, 0.85);
+}
+
+.ql-active-remarks-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(240, 106, 95, 0.2);
+  color: #fda4af;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ql-correction-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ql-correction-compare-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid rgba(47, 196, 151, 0.34);
+  border-radius: 999px;
+  background: rgba(47, 196, 151, 0.14);
+  color: #7ee8c8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ql-correction-compare-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ql-dashboard-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5ece9;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ql-mistake-row.is-dismissed {
+  opacity: 0.56;
+}
+
+.ql-mistake-badge.is-dismissed {
+  background: rgba(47, 196, 151, 0.15);
+  color: #7ee8c8;
+}
+
+.ql-mistake-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ql-mini-btn.is-compare {
+  border-color: rgba(129, 140, 248, 0.35);
+  background: rgba(129, 140, 248, 0.14);
+  color: #c7d2fe;
+}
+
+.ql-mini-btn.is-compare.is-playing {
+  background: rgba(47, 196, 151, 0.22);
+  border-color: rgba(47, 196, 151, 0.5);
+  color: #7ee8c8;
+}
+
+.ql-mini-btn.is-dismiss {
+  border-color: rgba(47, 196, 151, 0.28);
+  background: rgba(47, 196, 151, 0.08);
+  color: #9de8cf;
+}
+
+/* Dashboard inside Encre & Nuit MemorySheet */
+.ql-dash {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #e6ece9;
+}
+
+.ql-dash-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ql-dash-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(230, 236, 233, 0.68);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ql-dash-tab.is-active {
+  background: rgba(47, 196, 151, 0.18);
+  color: #7ee8c8;
+  box-shadow: inset 0 0 0 1px rgba(47, 196, 151, 0.32);
+}
+
+.ql-dash-tab-badge {
+  font-style: normal;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+}
+
+.ql-dash-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ql-dash-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 28px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  color: rgba(230, 236, 233, 0.72);
+}
+
+.ql-dash-empty strong {
+  color: #f3f6f5;
+  font-size: 15px;
+}
+
+.ql-dash-empty p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  max-width: 34ch;
+}
+
+.ql-dash-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ql-dash-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ql-dash-kpi.is-mint {
+  background: rgba(47, 196, 151, 0.12);
+  border-color: rgba(47, 196, 151, 0.28);
+}
+
+.ql-dash-kpi strong {
+  font-size: 17px;
+  font-weight: 700;
+  color: #f4f7f6;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.ql-dash-kpi small {
+  font-size: 11px;
+  color: rgba(230, 236, 233, 0.65);
+}
+
+.ql-dash-trend {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ql-dash-trend.is-up { color: #5eead4; }
+.ql-dash-trend.is-down { color: #fda4af; }
+
+.ql-dash-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ql-dash-card.is-strength {
+  background: rgba(47, 196, 151, 0.08);
+  border-color: rgba(47, 196, 151, 0.22);
+}
+
+.ql-dash-card h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #eef3f1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ql-dash-subhead {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(230, 236, 233, 0.72);
+}
+
+.ql-dash-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ql-dash-card-head small,
+.ql-dash-muted {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(230, 236, 233, 0.62);
+}
+
+.ql-dash-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ql-confusion-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(240, 106, 95, 0.12);
+  border: 1px solid rgba(240, 106, 95, 0.28);
+  font-size: 14px;
+}
+
+.ql-confusion-chip.is-vowel {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.28);
+  font-size: 12px;
+}
+
+.ql-conf-expected {
+  font-weight: 700;
+  color: #7ee8c8;
+}
+
+.ql-conf-arrow {
+  color: rgba(230, 236, 233, 0.45);
+  display: inline-flex;
+}
+
+.ql-conf-heard {
+  font-weight: 700;
+  color: #fda4af;
+}
+
+.ql-conf-count {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #f3f6f5;
+}
+
+.ql-madd-gauge {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ql-madd-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(240, 106, 95, 0.45), rgba(47, 196, 151, 0.45) 50%, rgba(245, 158, 11, 0.45));
+}
+
+.ql-madd-sweetspot {
+  position: absolute;
+  left: 42%;
+  width: 16%;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: rgba(47, 196, 151, 0.42);
+}
+
+.ql-madd-marker {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 2px solid #161a1d;
+  box-shadow: 0 0 0 2px rgba(47, 196, 151, 0.65);
+  transform: translate(-50%, -50%);
+}
+
+.ql-madd-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: rgba(230, 236, 233, 0.65);
+}
+
+.ql-omission-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 6px;
+}
+
+.ql-omission-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+}
+
+.ql-omission-pill span {
+  color: rgba(230, 236, 233, 0.72);
+}
+
+.ql-omission-pill strong {
+  color: #f4f7f6;
+}
+
+.ql-strength-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ql-strength-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(47, 196, 151, 0.16);
+  color: #8af0d1;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ql-dash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ql-dash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ql-surah-row.is-review {
+  border-inline-start: 3px solid #f06a5f;
+}
+
+.ql-surah-row.is-learning {
+  border-inline-start: 3px solid #f59e0b;
+}
+
+.ql-surah-row.is-solid {
+  border-inline-start: 3px solid #2fc497;
+}
+
+.ql-dash-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ql-dash-row-main small {
+  font-size: 12px;
+  color: rgba(230, 236, 233, 0.65);
+}
+
+.ql-dash-word-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ql-dash-word-head strong[lang="ar"] {
+  font-size: 19px;
+  font-weight: 600;
+  color: #f6f8f7;
+}
+
+.ql-surah-title {
+  font-size: 14px;
+  color: #f4f7f6;
+}
+
+.ql-surah-ar {
+  font-size: 15px;
+  color: rgba(230, 236, 233, 0.72);
+}
+
+.ql-dash-count-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(240, 106, 95, 0.18);
+  color: #fda4af;
+}
+
+.ql-dash-ref {
+  font-size: 11px;
+  color: rgba(230, 236, 233, 0.58);
+}
+
+.ql-status-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.ql-status-pill.is-review {
+  background: rgba(240, 106, 95, 0.18);
+  color: #fda4af;
+}
+
+.ql-status-pill.is-learning {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}
+
+.ql-status-pill.is-solid {
+  background: rgba(47, 196, 151, 0.18);
+  color: #7ee8c8;
+}
+
+.ql-dash-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.ql-dash-session {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.ql-dash-session-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ql-dash-session-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ql-dash-session-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ql-dash-session-info small {
+  font-size: 11px;
+  color: rgba(230, 236, 233, 0.62);
+}
+
+.ql-mode-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #dbe4e0;
+}
+
+.ql-dash-session-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ql-score-pill {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+}
+
+.ql-score-pill.is-high {
+  background: rgba(47, 196, 151, 0.18);
+  color: #7ee8c8;
+}
+
+.ql-score-pill.is-low {
+  background: rgba(240, 106, 95, 0.18);
+  color: #fda4af;
+}
+
+.ql-dash-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-inline-end: 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(230, 236, 233, 0.45);
+  cursor: pointer;
+}
+
+.ql-dash-delete-btn:active {
+  color: #fda4af;
+  background: rgba(240, 106, 95, 0.14);
+}
+
+.ql-dash-session-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding-top: 10px;
+}
+
+.ql-dash-session-mistake {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.ql-dash-session-mistake.is-dismissed {
+  opacity: 0.52;
+}
+
+.ql-dash-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  align-self: center;
+  margin-top: 4px;
+  padding: 8px 14px;
+  border: 1px solid rgba(240, 106, 95, 0.28);
+  border-radius: 999px;
+  background: rgba(240, 106, 95, 0.08);
+  color: #fda4af;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* ---------- Animations ---------- */

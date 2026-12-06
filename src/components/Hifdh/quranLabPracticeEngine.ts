@@ -19,7 +19,8 @@ export type VoiceModel = {
     calibration: unknown;
     reference: (surah: number, ayah: number) => Promise<VoiceReference | null>;
     listen: (onChunk: (chunk: PronunciationChunk) => void, onEvent: (event: VoiceEvent) => void,
-        signal: AbortSignal, silenceMs: number, shared?: boolean, timed?: boolean, lightweight?: boolean) => Promise<VoiceTake>;
+        signal: AbortSignal, silenceMs: number, shared?: boolean, timed?: boolean, lightweight?: boolean, captureAudio?: boolean) => Promise<VoiceTake>;
+    extractClip?: (fromMs: number, toMs: number) => Promise<string | null>;
 };
 type VoiceClient = {
     download: (progress: (done: number,total: number) => void) => Promise<void>;
@@ -33,10 +34,11 @@ const native = registerPlugin<{
     download: () => Promise<void>;
     warm: () => Promise<{context: string; wordBar: number; tokenNames: string[]; calibration: string}>;
     reference: (verse: {surah: number; ayah: number}) => Promise<VoiceReference>;
-    startTake: (run: {id: string; silenceMs: number; shared: boolean; timed: boolean; lightweight?: boolean}) => Promise<void>;
+    startTake: (run: {id: string; silenceMs: number; shared: boolean; timed: boolean; lightweight?: boolean; captureAudio?: boolean}) => Promise<void>;
     pushTake: (input: {id: string; audio: string}) => Promise<void>;
     finishTake: (run: {id: string}) => Promise<NativeResult>;
     cancelTake: (run: {id: string}) => Promise<void>;
+    extractClip: (input: {fromMs: number; toMs: number}) => Promise<{wavBase64: string}>;
     trace: (input: {message: string}) => Promise<void>;
     addListener(event: 'downloadProgress', callback: (progress: { done: number; total: number }) => void): Promise<PluginListenerHandle>;
     addListener(event: 'takeChunk', callback: (chunk: Omit<PronunciationChunk,'early'|'final'|'timing'|'qalqalah'> &
@@ -72,7 +74,7 @@ function encodeAudio(audio: Float32Array) {
 }
 
 async function nativeTake(onChunk: (chunk: PronunciationChunk) => void, onEvent: (event: VoiceEvent) => void,
-    signal: AbortSignal, silenceMs: number, shared = false, timed = false, lightweight = false): Promise<VoiceTake> {
+    signal: AbortSignal, silenceMs: number, shared = false, timed = false, lightweight = false, captureAudio = false): Promise<VoiceTake> {
     const id=crypto.randomUUID();
     const listeners: PluginListenerHandle[]=[];
     const cleanup=async()=>{
@@ -97,7 +99,7 @@ async function nativeTake(onChunk: (chunk: PronunciationChunk) => void, onEvent:
         }));
         signal.throwIfAborted();
         signal.addEventListener('abort',abort,{once:true});
-        await native.startTake({id,silenceMs,shared,timed,lightweight});
+        await native.startTake({id,silenceMs,shared,timed,lightweight,captureAudio});
         return {
             cancel,
             push: shared ? audio => native.pushTake({ id, audio: encodeAudio(audio) }) : undefined,
@@ -136,6 +138,14 @@ async function connectNative(): Promise<VoiceClient> {
                 calibration:model.calibration?JSON.parse(model.calibration):null,
                 reference:(surah,ayah)=>native.reference({surah,ayah}),
                 listen:nativeTake,
+                extractClip: async (fromMs, toMs) => {
+                    try {
+                        const res = await native.extractClip({ fromMs: Math.max(0, Math.round(fromMs)), toMs: Math.max(0, Math.round(toMs)) });
+                        return res.wavBase64 ? `data:audio/wav;base64,${res.wavBase64}` : null;
+                    } catch {
+                        return null;
+                    }
+                },
             };
         },
     };

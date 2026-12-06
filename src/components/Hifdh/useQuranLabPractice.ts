@@ -23,7 +23,7 @@ type Take = {
     scoring?: boolean;
     finish?: (reason: TakeEnd) => Promise<void>;
 };
-type Correction = { finding: PracticeFinding; prompt: 'listen' | 'repeat' | 'unclear' | 'wait'; holdAfterModel?: boolean };
+type Correction = { finding: PracticeFinding; prompt: 'listen' | 'repeat' | 'unclear' | 'wait'; holdAfterModel?: boolean; clipUrl?: string };
 type AcceptedWord = { verse: number; word: number };
 type StartOptions = {
     experimental?: boolean;
@@ -158,7 +158,7 @@ function release(take: Take) {
     return take.session?.cancel().catch(() => undefined);
 }
 
-export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, words, printedWordCount, passage, pageSurahs, onSwitchSurah, omissions, timingRules, preset = 'strict', trackOnly = false }: {
+export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, words, printedWordCount, passage, pageSurahs, onSwitchSurah, omissions, timingRules, preset = 'strict', trackOnly = false, nonStop = false, onPassiveFinding, onMistakeClip }: {
     surah: number;
     ayah: number;
     surahLength?: number;
@@ -175,6 +175,9 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
     timingRules?: TajwidCoachOptions;
     preset?: QuranLabPreset;
     trackOnly?: boolean;
+    nonStop?: boolean;
+    onPassiveFinding?: (verse: number, finding: PracticeFinding, wordCount: number) => void;
+    onMistakeClip?: (verse: number, word: number, clipUrl: string) => void;
 }) {
     const [state, setState] = useState(initial);
     const current = useRef<Take | null>(null);
@@ -625,6 +628,40 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                         }).catch(fail);
                 }
             }
+            const reportedPassive = new Set<string>();
+            function clipWindowFor(finding: PracticeFinding, chunk?: PronunciationChunk): [number, number] | null {
+                if (!model.extractClip) return null;
+                if (finding.kind !== 'word' && typeof finding.fromMs === 'number' && typeof finding.toMs === 'number') {
+                    return [Math.max(0, finding.fromMs - 250), finding.toMs + 250];
+                }
+                const sounds = chunk?.sounds;
+                const endMs = chunk?.endMs ?? sounds?.at(-1)?.lastMs;
+                if (typeof endMs !== 'number' || endMs <= 0) return null;
+                return [Math.max(0, endMs - 2200), endMs];
+            }
+            function captureClipFor(targetVerse: number, finding: PracticeFinding, chunk?: PronunciationChunk, attachToCorrection = false) {
+                const win = clipWindowFor(finding, chunk);
+                if (!win || !model.extractClip) return;
+                void model.extractClip(win[0], win[1]).then(url => {
+                    if (!url) return;
+                    onMistakeClip?.(targetVerse, finding.word, url);
+                    if (attachToCorrection) {
+                        setState(prev =>
+                            prev.status === 'correction' && prev.correction && prev.correction.finding.word === finding.word
+                                ? { ...prev, correction: { ...prev.correction, clipUrl: url } }
+                                : prev,
+                        );
+                    }
+                }).catch(() => undefined);
+            }
+            function recordPassive(finding: PracticeFinding) {
+                const key = `${verse}:${finding.word}:${finding.kind}`;
+                if (reportedPassive.has(key)) return;
+                reportedPassive.add(key);
+                traceQuranLab(`passive v=${verse} w=${finding.word} kind=${finding.kind}`);
+                onPassiveFinding?.(verse, finding, expected.wordCount);
+                captureClipFor(verse, finding, latestChunk, false);
+            }
             function presentCorrection(finding: PracticeFinding, prompt: Correction['prompt'] = 'listen', holdAfterModel = false) {
                 traceQuranLab(`correction v=${verse} w=${finding.word} kind=${finding.kind} prompt=${prompt}`);
                 fromWord = cursor = finding.word;
@@ -632,8 +669,13 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 passage?.onVerse(verse, true);
                 correction = { finding, prompt:holdAfterModel ? 'wait' : prompt, holdAfterModel };
                 update('correction');
+                captureClipFor(verse, finding, latestChunk, true);
             }
             async function pauseForCorrection(finding: PracticeFinding, prompt: Correction['prompt'] = 'listen') {
+                if (nonStop && !repeat) {
+                    recordPassive(finding);
+                    return false;
+                }
                 if (take.scoring || !take.session) return false;
                 take.scoring = true;
                 try {
@@ -744,20 +786,17 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                     ?? phoneticFinding(chunk,end,boundary != null) ?? tajwidFinding(chunk,end));
                 if (finding) {
                     void pauseForCorrection(finding);
-                    return;
+                    if (!nonStop) return;
                 }
                 const stableProgress = pronunciationProgress(segment.reference, stableSounds.map(sound => sound.id));
                 const stable = stableProgress.position;
                 if (!trackOnly && canLocate && !boundary?.omittedOpening) checkVowelWhileSpeaking(stableSounds);
-                const missingFinalWordBefore = (nextStartInChunk: number): PracticeFinding | undefined => {
-                    if (trackOnly || omissions !== 'strict' || !canLocate || expected.wordCount < 2) return undefined;
-                    if (skipWordIssue && verse === ayah && expected.wordCount === resumeFrom) return undefined;
-                    const relLastWord = expected.wordCount - segment.word + 1;
-                    const lastWordStart = relLastWord >= 2 ? segment.reference.positions.indexOf(relLastWord) : -1;
-                    if (lastWordStart < 1) return undefined;
+                const missingWordBefore = (nextStartInChunk: number): PracticeFinding | undefined => {
+                    if (trackOnly || omissions !== 'strict' || !canLocate || segment.reference.vowelsOnly) return undefined;
                     const fullRef = segment.reference.phonemes;
-                    const lastWordLen = fullRef.length - lastWordStart;
-                    if (lastWordLen < 2) return undefined;
+                    const positions = segment.reference.positions;
+                    const relWordCount = segment.reference.wordCount;
+                    if (relWordCount < 2 || fullRef.length < 4) return undefined;
                     const preCons = chunk.sounds.slice(offset, nextStartInChunk)
                         .filter(s => s.id >= 2 && s.id <= 29)
                         .map(s => s.id);
@@ -773,25 +812,46 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                         }
                         return dp[b.length];
                     };
-                    // Marginal LCS isolates consonants that genuinely extend the verse through its final word,
-                    // even when the final word rhymes with the preceding word (e.g. هُمَزَةٍ لُّمَزَةٍ).
-                    const marginal = lcs(preCons, fullRef) - lcs(preCons, fullRef.slice(0, lastWordStart));
-                    if (marginal < Math.ceil(lastWordLen * 0.5)) {
-                        return { kind: 'word', word: expected.wordCount, label: 'Mot omis' };
+                    const fullLcs = lcs(preCons, fullRef);
+                    // Marginal LCS isolates consonants that genuinely cover each word in the verse,
+                    // even when adjacent words rhyme (e.g. هُمَزَةٍ لُّمَزَةٍ) or after long pauses.
+                    for (let relW = 1; relW <= relWordCount; relW++) {
+                        const actualWord = segment.word + relW - 1;
+                        if (actualWord > expected.wordCount) break;
+                        if (skipWordIssue && verse === ayah && actualWord === resumeFrom) continue;
+                        const startIdx = positions.indexOf(relW);
+                        if (startIdx < 0) continue;
+                        let endIdx = fullRef.length;
+                        for (let nextW = relW + 1; nextW <= relWordCount; nextW++) {
+                            const nextStart = positions.indexOf(nextW);
+                            if (nextStart >= 0) {
+                                endIdx = nextStart;
+                                break;
+                            }
+                        }
+                        const wordLen = endIdx - startIdx;
+                        if (wordLen < 2) continue;
+                        const withoutWord = [...fullRef.slice(0, startIdx), ...fullRef.slice(endIdx)];
+                        const marginal = fullLcs - lcs(preCons, withoutWord);
+                        if (marginal < Math.ceil(wordLen * 0.5)) {
+                            return { kind: 'word', word: actualWord, label: 'Mot omis' };
+                        }
                     }
                     return undefined;
                 };
                 if (boundary != null) {
                     if (!trackOnly && checkingLiveVowel && !boundary.omittedOpening) return;
                     const boundaryEnd = offset + boundary.offset;
-                    const missingEnd = missingFinalWordBefore(boundaryEnd);
-                    if (missingEnd) {
-                        void pauseForCorrection(missingEnd);
-                        return;
+                    const missingWord = missingWordBefore(boundaryEnd);
+                    if (missingWord) {
+                        void pauseForCorrection(missingWord);
+                        if (!nonStop) return;
                     }
                     const opening = crossBoundary(chunk.sounds,offset,boundary);
-                    if (!trackOnly && opening) void pauseForCorrection(opening);
-                    else readChunk(chunk);
+                    if (!trackOnly && opening) {
+                        void pauseForCorrection(opening);
+                        if (nonStop) readChunk(chunk);
+                    } else readChunk(chunk);
                     return;
                 }
 
@@ -850,12 +910,12 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                         ? undefined
                         : (omissionFinding(chunk.sounds.slice(offset, nextStartInChunk))
                             ?? skippedEnding(chunk.sounds, chunk.settled)
-                            ?? missingFinalWordBefore(nextStartInChunk)
+                            ?? missingWordBefore(nextStartInChunk)
                             ?? phoneticFinding(chunk, nextStartInChunk, true)
                             ?? tajwidFinding(chunk, nextStartInChunk, true));
                     if (finalIssue) {
                         void pauseForCorrection(finalIssue);
-                        return;
+                        if (!nonStop) return;
                     }
                     advance(nextStartInChunk, chunk.sounds[nextStartInChunk]?.id);
                     readChunk(chunk);
@@ -915,7 +975,11 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                     && liveCons[liveCons.length - 1]?.id === refPh[refPh.length - 2]
                     && refPh.slice(0, -1).filter((id, idx) => liveCons[idx]?.id === id).length >= refPh.length - 2;
                 const alignedComplete = !!aligned && aligned.verse === verse && aligned.verseComplete;
+                const finalWordMissingNow = !trackOnly && omissions === 'strict' && cursor >= expected.wordCount
+                    ? missingWordBefore(end)?.word === expected.wordCount
+                    : false;
                 const endWordPaused = cursor >= expected.wordCount && pauseMs >= (trackOnly ? 260 : 480)
+                    && !finalWordMissingNow
                     && (!aligned || (aligned.verse === verse && aligned.word >= expected.wordCount));
                 const verseFinished = stableProgress.complete || fullProgress.complete || waqfAlmostComplete || alignedComplete || endWordPaused;
                 const pauseThreshold = trackOnly ? 160 : (stableProgress.complete ? 300 : 400);
@@ -926,10 +990,10 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                             : chunk;
                         const finalIssue = trackOnly
                             ? undefined
-                            : (omissionFinding(remaining) ?? phoneticFinding(endChunk, end, true) ?? tajwidFinding(chunk, end, true));
+                            : (omissionFinding(remaining) ?? missingWordBefore(end) ?? phoneticFinding(endChunk, end, true) ?? tajwidFinding(chunk, end, true));
                         if (finalIssue) {
                             void pauseForCorrection(finalIssue);
-                            return;
+                            if (!nonStop) return;
                         }
                         advance(chunk.sounds.length, undefined, false, lastSpoken.lastMs);
                         return;
@@ -954,10 +1018,10 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                             const trailing = scanSounds.slice(splitAt).map(sound => sound.id);
                             const nextRef = pronunciationReference(following.units, model.wordBar);
                             if (pronunciationProgress(nextRef, trailing, trackOnly ? { forgiving: true } : undefined).position >= 1) {
-                                const finalIssue = trackOnly ? undefined : tajwidFinding(chunk, offset + splitAt, true);
+                                const finalIssue = trackOnly ? undefined : (missingWordBefore(offset + splitAt) ?? tajwidFinding(chunk, offset + splitAt, true));
                                 if (finalIssue) {
                                     void pauseForCorrection(finalIssue);
-                                    return;
+                                    if (!nonStop) return;
                                 }
                                 advance(offset + splitAt, chunk.sounds[offset + splitAt]?.id);
                                 readChunk(chunk);
@@ -966,10 +1030,10 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                         }
                     }
                     if (!following && verse === lastVerse && pauseMs >= (trackOnly ? 550 : 900)) {
-                        const finalIssue = trackOnly ? undefined : tajwidFinding(chunk, end, true);
+                        const finalIssue = trackOnly ? undefined : (missingWordBefore(end) ?? tajwidFinding(chunk, end, true));
                         if (finalIssue) {
                             void pauseForCorrection(finalIssue);
-                            return;
+                            if (!nonStop) return;
                         }
                         void take.finish?.('complete');
                         return;
@@ -987,7 +1051,7 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                     ended = event.reason;
                     void take.finish?.(ended);
                 }
-            }, signal, repeat ? 5000 : (usesPassage ? 25000 : 12000), false, !!timing, trackOnly);
+            }, signal, repeat ? 5000 : (usesPassage ? 25000 : 12000), false, !!timing, trackOnly, !trackOnly);
             void opening.then(session => { if (signal.aborted) void session.cancel().catch(() => undefined); }, () => {});
             const session = await within(opening, 18_000, 'microphone_timeout', signal);
             take.session = session;
@@ -1032,14 +1096,22 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                         const finding = trackOnly ? undefined : (omissionFinding(heard) ?? skippedEnding(sounds,sounds.length)
                             ?? phoneticFinding(finalChunk,end,true) ?? tajwidFinding(finalChunk,end,true));
                         if (finding) {
-                            presentCorrection(finding, 'listen', holdAfterModel);
-                            return;
+                            if (nonStop) {
+                                recordPassive(finding);
+                            } else {
+                                presentCorrection(finding, 'listen', holdAfterModel);
+                                return;
+                            }
                         }
                         if (boundary === undefined) break;
                         const opening = crossBoundary(sounds,offset,boundary);
                         if (!trackOnly && opening) {
-                            presentCorrection(opening, 'listen', holdAfterModel);
-                            return;
+                            if (nonStop) {
+                                recordPassive(opening);
+                            } else {
+                                presentCorrection(opening, 'listen', holdAfterModel);
+                                return;
+                            }
                         }
                     }
                     signal.throwIfAborted();

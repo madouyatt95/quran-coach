@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Volume2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, AudioLines, BarChart3, Check, CheckCircle2, Clock, Volume2 } from 'lucide-react';
 import chapters from '../../lib/interactiveMushaf/chapters.json';
 import type { CoachMistake, CoachSessionSummary } from './useCoachSessionStats';
 import {
@@ -16,6 +16,8 @@ interface CoachSummarySheetProps {
     dir: 'rtl' | 'ltr';
     copy: MemoryCopy;
     onDone: () => void;
+    onOpenDashboard?: () => void;
+    onDismissMistake?: (mistakeId: string) => void;
     onListenMistake: (mistake: CoachMistake) => void;
     onJumpToMistake: (mistake: CoachMistake) => void;
 }
@@ -32,10 +34,51 @@ export function CoachSummarySheet({
     dir,
     copy,
     onDone,
+    onOpenDashboard,
+    onDismissMistake,
     onListenMistake,
     onJumpToMistake,
 }: CoachSummarySheetProps) {
     const [showMistakes, setShowMistakes] = useState(false);
+    const [comparingId, setComparingId] = useState<string | null>(null);
+    const [comparePhase, setComparePhase] = useState<'user' | 'reciter' | null>(null);
+    const audioRef = useRef<HTMLAudioElement | null>(null);
+
+    const activeMistakes = summary.mistakes.filter(m => m.status !== 'dismissed');
+
+    function handleCompare(mistake: CoachMistake) {
+        if (!mistake.userClipUrl) {
+            onListenMistake(mistake);
+            return;
+        }
+        try {
+            audioRef.current?.pause();
+        } catch {
+            // ignore
+        }
+        const audio = new Audio(mistake.userClipUrl);
+        audioRef.current = audio;
+        setComparingId(mistake.id);
+        setComparePhase('user');
+        audio.onended = () => {
+            setComparePhase('reciter');
+            onListenMistake(mistake);
+            setTimeout(() => {
+                setComparingId(prev => (prev === mistake.id ? null : prev));
+                setComparePhase(null);
+            }, 1600);
+        };
+        audio.onerror = () => {
+            setComparingId(null);
+            setComparePhase(null);
+            onListenMistake(mistake);
+        };
+        void audio.play().catch(() => {
+            setComparingId(null);
+            setComparePhase(null);
+            onListenMistake(mistake);
+        });
+    }
 
     const startName = surahTitle(summary.startSurah, lang);
     const endName = surahTitle(summary.endSurah, lang);
@@ -52,11 +95,11 @@ export function CoachSummarySheet({
                 : copy.summary.gradePractice;
 
     const gradeSubtitle =
-        summary.mistakes.length === 0
+        activeMistakes.length === 0
             ? copy.summary.subtitleZeroErrors
             : summary.correctedCount > 0
                 ? copy.summary.subtitleCorrected(formatNum(summary.correctedCount, lang))
-                : copy.summary.subtitleNeedsWork(formatNum(summary.mistakes.length, lang));
+                : copy.summary.subtitleNeedsWork(formatNum(activeMistakes.length, lang));
 
     // SVG circular progress ring geometry
     const radius = 34;
@@ -150,8 +193,19 @@ export function CoachSummarySheet({
                             onClick={() => setShowMistakes(true)}
                         >
                             <strong>{copy.summary.mistakesButton}</strong>
-                            <small>{copy.summary.remarksCount(formatNum(summary.mistakes.length, lang))}</small>
+                            <small>{copy.summary.remarksCount(formatNum(activeMistakes.length, lang))}</small>
                         </button>
+                        {onOpenDashboard && (
+                            <button
+                                type="button"
+                                className="ql-dashboard-link-btn"
+                                onClick={onOpenDashboard}
+                                aria-label={copy.summary.openDashboard}
+                            >
+                                <BarChart3 size={16} />
+                                <span>{copy.summary.openDashboard}</span>
+                            </button>
+                        )}
                         <button type="button" className="ql-done-btn" onClick={onDone}>
                             {copy.summary.doneButton}
                         </button>
@@ -162,7 +216,7 @@ export function CoachSummarySheet({
                     <header className="ql-summary-head">
                         <div className="ql-summary-titles">
                             <h2>{copy.summary.mistakesListTitle}</h2>
-                            <small>{copy.summary.remarksCount(formatNum(summary.mistakes.length, lang))}</small>
+                            <small>{copy.summary.remarksCount(formatNum(activeMistakes.length, lang))}</small>
                         </div>
                         <button
                             type="button"
@@ -177,43 +231,82 @@ export function CoachSummarySheet({
                         {summary.mistakes.length === 0 ? (
                             <p className="ql-mistakes-empty">{copy.summary.noMistakes}</p>
                         ) : (
-                            summary.mistakes.map(mistake => (
-                                <article key={mistake.id} className="ql-mistake-row">
-                                    <div className="ql-mistake-info">
-                                        <div className="ql-mistake-word-line">
-                                            <strong lang="ar" dir="rtl">{mistake.wordText}</strong>
-                                            <span className="ql-mistake-ref">
-                                                {surahTitle(mistake.surah, lang)} · {copy.correction.ayahBadge(formatNum(mistake.ayah, lang))}
-                                            </span>
+                            summary.mistakes.map(mistake => {
+                                const isDismissed = mistake.status === 'dismissed';
+                                const isComparing = comparingId === mistake.id;
+                                return (
+                                    <article
+                                        key={mistake.id}
+                                        className={`ql-mistake-row${isDismissed ? ' is-dismissed' : ''}`}
+                                    >
+                                        <div className="ql-mistake-info">
+                                            <div className="ql-mistake-word-line">
+                                                <strong lang="ar" dir="rtl">{mistake.wordText}</strong>
+                                                <span className="ql-mistake-ref">
+                                                    {surahTitle(mistake.surah, lang)} · {copy.correction.ayahBadge(formatNum(mistake.ayah, lang))}
+                                                </span>
+                                            </div>
+                                            <small>{localizedFindingLabel(mistake.finding, lang)}</small>
+                                            {mistake.status === 'corrected' && (
+                                                <span className="ql-mistake-badge is-corrected">
+                                                    <CheckCircle2 size={12} aria-hidden="true" />
+                                                    {copy.summary.statusCorrected}
+                                                </span>
+                                            )}
+                                            {isDismissed && (
+                                                <span className="ql-mistake-badge is-dismissed">
+                                                    <Check size={12} aria-hidden="true" />
+                                                    {copy.summary.statusDismissed}
+                                                </span>
+                                            )}
                                         </div>
-                                        <small>{localizedFindingLabel(mistake.finding, lang)}</small>
-                                        {mistake.status === 'corrected' && (
-                                            <span className="ql-mistake-badge is-corrected">
-                                                <CheckCircle2 size={12} aria-hidden="true" />
-                                                {copy.summary.statusCorrected}
-                                            </span>
-                                        )}
-                                    </div>
-                                    <div className="ql-mistake-btns">
-                                        <button
-                                            type="button"
-                                            className="ql-mini-btn"
-                                            onClick={() => onListenMistake(mistake)}
-                                            aria-label={copy.summary.listenWord}
-                                        >
-                                            <Volume2 size={15} />
-                                            <span>{copy.summary.listenWord}</span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="ql-mini-btn is-accent"
-                                            onClick={() => onJumpToMistake(mistake)}
-                                        >
-                                            {copy.summary.practiceAgain}
-                                        </button>
-                                    </div>
-                                </article>
-                            ))
+                                        <div className="ql-mistake-btns">
+                                            {mistake.userClipUrl && !isDismissed && (
+                                                <button
+                                                    type="button"
+                                                    className={`ql-mini-btn is-compare${isComparing ? ' is-playing' : ''}`}
+                                                    onClick={() => handleCompare(mistake)}
+                                                >
+                                                    <AudioLines size={14} />
+                                                    <span>
+                                                        {isComparing
+                                                            ? comparePhase === 'user'
+                                                                ? copy.summary.playingMyVoice
+                                                                : copy.summary.playingReciter
+                                                            : copy.summary.compareVoice}
+                                                    </span>
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                className="ql-mini-btn"
+                                                onClick={() => onListenMistake(mistake)}
+                                                aria-label={copy.summary.listenWord}
+                                            >
+                                                <Volume2 size={15} />
+                                                <span>{copy.summary.listenWord}</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="ql-mini-btn is-accent"
+                                                onClick={() => onJumpToMistake(mistake)}
+                                            >
+                                                {copy.summary.practiceAgain}
+                                            </button>
+                                            {onDismissMistake && !isDismissed && (
+                                                <button
+                                                    type="button"
+                                                    className="ql-mini-btn is-dismiss"
+                                                    onClick={() => onDismissMistake(mistake.id)}
+                                                >
+                                                    <Check size={14} />
+                                                    <span>{copy.summary.iReadItRight}</span>
+                                                </button>
+                                            )}
+                                        </div>
+                                    </article>
+                                );
+                            })
                         )}
                     </div>
 

@@ -8,7 +8,8 @@ interface ActiveRecitationBarProps {
     surahLabel: string;
     ayah: number;
     recentText: string;
-    mode: 'teacher' | 'track' | 'hifdh';
+    mode: 'teacher' | 'track' | 'hifdh' | 'exam';
+    passiveCount?: number;
     showHint?: boolean;
     hintDisabled?: boolean;
     onHint?: () => void;
@@ -23,6 +24,7 @@ export function ActiveRecitationBar({
     ayah,
     recentText,
     mode,
+    passiveCount = 0,
     showHint,
     hintDisabled,
     onHint,
@@ -33,7 +35,9 @@ export function ActiveRecitationBar({
             ? copy.modes.teacher
             : mode === 'hifdh'
                 ? copy.modes.hifdh
-                : copy.modes.track;
+                : mode === 'exam'
+                    ? copy.modes.exam
+                    : copy.modes.track;
 
     const snippetText = recentText || modeFallback;
     const snippetIsArabic = /[\u0600-\u06FF]/.test(snippetText);
@@ -54,6 +58,11 @@ export function ActiveRecitationBar({
                     </span>
                     <strong className="ql-active-ref">
                         {surahLabel} ({formatNum(ayah, lang)})
+                        {mode === 'exam' && passiveCount > 0 && (
+                            <span className="ql-active-remarks-pill">
+                                {copy.summary.remarksCount(formatNum(passiveCount, lang))}
+                            </span>
+                        )}
                     </strong>
                 </div>
             </div>
