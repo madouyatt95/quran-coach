@@ -430,15 +430,8 @@ export function MadinahImagePage({ onVoiceHost }: { onVoiceHost?: (node: HTMLDiv
                         const aIdx = pageAyahs.findIndex(a => a.number === contextMenuState.ayah.number);
                         if (aIdx !== -1) audio.playAyahAtIndex(aIdx);
                     }}
-                    onTafsir={() => {
-                        sessionStorage.setItem('shazamResult', JSON.stringify({ surah: contextMenuState.ayah.surah, ayah: contextMenuState.ayah.numberInSurah, tafsirId: 'french_ibnkathir_local' }));
-                        navigate('/tafsir');
-                    }}
-                    onAsbab={() => {
-                        // Using French Ibn Kathir for Causes of Revelation as no native French Asbab API is complete.
-                        sessionStorage.setItem('shazamResult', JSON.stringify({ surah: contextMenuState.ayah.surah, ayah: contextMenuState.ayah.numberInSurah, tafsirId: 'french_ibnkathir_local' }));
-                        navigate('/tafsir');
-                    }}
+                    onTafsir={() => navigate(`/tafsir?surah=${contextMenuState.ayah.surah}&ayah=${contextMenuState.ayah.numberInSurah}`)}
+                    onAsbab={() => navigate(`/tafsir?surah=${contextMenuState.ayah.surah}&ayah=${contextMenuState.ayah.numberInSurah}&edition=16`)}
                     onHifdh={() => navigate(`/hifdh?surah=${contextMenuState.ayah.surah}&ayah=${contextMenuState.ayah.numberInSurah}`)}
                     onVerseSheet={() => navigate(`/passage?surah=${contextMenuState.ayah.surah}&ayah=${contextMenuState.ayah.numberInSurah}&from=read`)}
                     onShare={() => {

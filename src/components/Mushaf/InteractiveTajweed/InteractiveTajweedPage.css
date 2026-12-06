@@ -401,3 +401,8 @@ body.iq-immersive-active .bottom-nav{display:none}
 html[data-native-ios=true] .iq-reader{padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)}
 html[data-native-ios=true] .iq-reader.pupitre-root:not([data-pupitre-layout=plain])>.pupitre-upper,
 html[data-native-ios=true] .iq-reader.pupitre-root:not([data-pupitre-layout=plain])>.pupitre-lower{padding-left:max(4px,env(safe-area-inset-left,0px));padding-right:max(4px,env(safe-area-inset-right,0px))}
+.study-controls details,.recitation-library article{padding:.65rem 0;border-bottom:1px solid var(--color-bg-tertiary)}
+.study-controls label,.recitation-library label{display:flex;align-items:center;gap:.6rem;min-height:42px}
+.study-controls fieldset{margin:0;border:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.study-controls summary{cursor:pointer;font-weight:600}.recitation-library{display:grid;gap:.65rem}.recitation-library small{display:block}.recitation-library audio{display:block;width:100%}
+.iq-word.study-review{border-bottom:2px dotted #ac652a}.iq-desk-tafsir .tafsir-text{max-height:38dvh;overflow:auto;white-space:pre-line}

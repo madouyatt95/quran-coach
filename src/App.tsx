@@ -41,7 +41,6 @@ import './appearance.css';
 import { applyAppearance } from './lib/appearance';
 
 // Lazy-loaded pages (code splitting)
-const HifdhPage = lazy(() => import('./pages/HifdhPage').then(m => ({ default: m.HifdhPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
 const PrayerTimesPage = lazy(() => import('./pages/PrayerTimesPage').then(m => ({ default: m.PrayerTimesPage })));
 const AdhkarPage = lazy(() => import('./pages/AdhkarPage').then(m => ({ default: m.AdhkarPage })));
@@ -203,6 +202,8 @@ function AppContent() {
 
   const location = useLocation();
   const isLecturePage = location.pathname === '/read';
+  const isMemoryReader = location.pathname === '/hifdh' || location.pathname === '/hifdh/recall';
+  const isFullReader = isLecturePage || isMemoryReader;
   usePrayerLocation(location.pathname === '/' || location.pathname === '/prayers');
   const automaticMosque=useAutomaticMosque(location.pathname === '/' || location.pathname === '/prayers');
 
@@ -216,7 +217,7 @@ function AppContent() {
       <NavigationMemory /><OpeningNavigation />
       <AdhanPlayer />
       {/* Global burger menu button – hidden on Lecture and Lesson pages */}
-      {!isLecturePage && (
+      {!isFullReader && (
         <div className="global-page-tools">
         {location.pathname !== '/coach' && <FindButton />}
         <button
@@ -230,7 +231,7 @@ function AppContent() {
       )}
 
       <KhatmCelebration />
-      <main data-scroll-key="app-main" data-reader-route={isLecturePage} className={isLecturePage ? undefined : "app-main--compact"} style={{ flex: 1, paddingBottom: isLecturePage ? 0 : 'var(--bottom-nav-height)' }}>
+      <main data-scroll-key="app-main" data-reader-route={isFullReader} className={isFullReader ? undefined : "app-main--compact"} style={{ flex: 1, paddingBottom: isFullReader ? 0 : 'var(--bottom-nav-height)' }}>
         {/* ReadPage always mounted to preserve audio state & tracking */}
         <ReadPagePersistent />
         <Suspense fallback={<PageLoader />}>
@@ -245,7 +246,7 @@ function AppContent() {
             <Route path="/similar-passages" element={<SimilarPassagesPage />} />
             <Route path="/voice-search" element={<VoiceSearchPage />} />
             <Route path="/hifdh/recall" element={<HifdhRecallPage />} />
-            <Route path="/hifdh" element={<HifdhPage />} />
+            <Route path="/hifdh" element={<HifdhRecallPage/>} />
 
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/prayers/mosquee" element={<MosqueMomentPage />} />
@@ -301,7 +302,7 @@ function AppContent() {
       <LibraryPlayer />
       <CarPlaybackBar />
       <InvisibleCoachLayer />
-      <BottomNav />
+      {!isMemoryReader && <BottomNav />}
     </AutomaticMosqueContext.Provider>
   );
 }

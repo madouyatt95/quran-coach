@@ -1,21 +1,21 @@
+import {useEffect, useRef, useState} from 'react';
+import {Link, useLocation, useSearchParams} from 'react-router-dom';
+import {BookOpen, ChevronLeft} from 'lucide-react';
 import {useSmartBack} from '../hooks/usePageState';
-import { useState, useEffect } from 'react';
-import { BookOpen, ChevronDown, ChevronLeft, Loader2, Users, MessageCircle, Volume2, Share2 } from 'lucide-react';
-import { useQuranStore } from '../stores/quranStore';
-import { useSearchParams } from 'react-router-dom';
-import { parsePassage } from '../lib/learning';
-import { fetchTafsir, fetchVerseText, AVAILABLE_TAFSIRS } from '../lib/tafsirApi';
-import { useTranslation } from 'react-i18next';
-import { formatDivineNames } from '../lib/divineNames';
+import {fetchVerseText, tafsirPlainText, AVAILABLE_TAFSIRS} from '../lib/tafsirApi';
+import {fetchAyahAudioUrl} from '../lib/quranApi';
+import frenchPassages from '../lib/safhaFrenchPassages.json';
+import chapters from '../lib/interactiveMushaf/chapters.json';
+import {prayerSurahs} from '../lib/fahm/prayerStudy';
+import {westernDigits} from '../lib/tafsirReferences';
+import {profileStorage} from '../lib/profileStorage';
+import {usePupitreLayout} from '../components/Pupitre/usePupitreLayout';
+import {Pupitre, PupitreTop, PupitreBottom} from '../components/Pupitre/Pupitre';
+import {TafsirNote} from '../components/TafsirStudyTools';
+import {TafsirCommentary} from '../components/TafsirCommentary';
+import {formatDivineNames} from '../lib/divineNames';
 import './TafsirPage.css';
 
-declare global {
-    interface Window {
-        tafsirAudioPlayer?: HTMLAudioElement;
-    }
-}
-
-// French surah name translations
 const SURAH_NAMES_FR: Record<number, string> = {
     1: "L'Ouverture", 2: "La Vache", 3: "La Famille d'Imran", 4: "Les Femmes", 5: "La Table Servie",
     6: "Les Bestiaux", 7: "Les Murailles", 8: "Le Butin", 9: "Le Repentir", 10: "Jonas",
@@ -42,363 +42,160 @@ const SURAH_NAMES_FR: Record<number, string> = {
     111: "Les Fibres", 112: "Le Monothéisme Pur", 113: "L'Aube Naissante", 114: "Les Hommes"
 };
 
-// List of narrative surahs with dialogues
-const NARRATIVE_SURAHS = [12, 18, 19, 20, 26, 27, 28]; // Yusuf, Kahf, Maryam, Ta-Ha, Shu'ara, Naml, Qasas
+const arabicEdition = AVAILABLE_TAFSIRS.find(item => item.id === 'safha_ar')!;
+const frenchEdition = AVAILABLE_TAFSIRS.find(item => item.id === 'safha_fr')!;
+const frenchChapters = chapters.map(chapter => {
+    const ranges = frenchPassages.filter(([surah]) => surah === chapter.id);
+    const verses = ranges.reduce((count, [, start, end]) => count + end - start + 1, 0);
+    return {chapter, ranges, verses};
+}).filter(item => item.verses > 0);
+const completeFrenchChapters = frenchChapters.filter(({chapter, verses}) => verses === chapter.count);
+const resumeKey = 'qc-tafsir-last-passage';
+function savedPassage() {
+    try { return profileStorage.getItem(resumeKey) || ''; } catch { return ''; }
+}
+function normalize(text: string) {
+    return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+}
+function SharePassage({passageKey, title}: {passageKey: string; title: string}) {
+    const [notice, setNotice] = useState('');
+    const url = 'https://www.quran-coach.fr/tafsir?' + passageKey;
+    async function share() {
+        setNotice('');
+        if (navigator.share) {
+            try { await navigator.share({title, url}); return; }
+            catch (error) { if (error instanceof Error && error.name === 'AbortError') return; }
+        }
+        try { await navigator.clipboard.writeText(url); setNotice('Lien copié.'); }
+        catch { setNotice(url); }
+    }
+    return <><button onClick={share}>Partager le passage</button>{notice && <small role="status">{notice}</small>}</>;
+}
+
+function Recitation({surah, ayah}: {surah: number; ayah: number}) {
+    const current = useRef<HTMLAudioElement | null>(null);
+    const [status, setStatus] = useState<'idle'|'loading'|'playing'|'error'>('idle');
+    useEffect(() => () => { current.current?.pause(); current.current = null; }, []);
+    async function play() {
+        if (current.current) { current.current.pause(); current.current = null; setStatus('idle'); return; }
+        const audio = new Audio();
+        current.current = audio;
+        setStatus('loading');
+        try {
+            const url = await fetchAyahAudioUrl(surah, ayah);
+            if (current.current !== audio) return;
+            if (!url) throw new Error();
+            audio.src = url;
+            audio.onended = () => { if (current.current === audio) { current.current = null; setStatus('idle'); } };
+            audio.onerror = () => { if (current.current === audio) { current.current = null; setStatus('error'); } };
+            await audio.play();
+            if (current.current === audio) setStatus('playing');
+        } catch { if (current.current === audio) { current.current = null; setStatus('error'); } }
+    }
+    return <button type="button" className="tafsir-tts-btn" onClick={play}>{status === 'playing' ? 'Arrêter la récitation' : status === 'loading' ? 'Annuler le chargement' : status === 'error' ? 'Réessayer la récitation' : 'Écouter le verset'}</button>;
+}
 
 export function TafsirPage() {
-    const { t } = useTranslation();
-    const { surahs } = useQuranStore();
-
-    const goBack=useSmartBack('/read');
-    const [searchParams] = useSearchParams();
-    const incoming = parsePassage(searchParams);
-
-    // Selection state
-    const [selectedSurah, setSelectedSurah] = useState(incoming.surah);
-    const [selectedAyah, setSelectedAyah] = useState(incoming.ayah);
-    const [maxAyahs, setMaxAyahs] = useState(7);
-    const [selectedTafsir, setSelectedTafsir] = useState<number | string>(searchParams.get('edition')==='french_mokhtasar'?'french_mokhtasar':'french_ibnkathir_local');
-
-    // Content state
-    const [verseText, setVerseText] = useState<{ arabic: string; translation: string } | null>(null);
-    const [tafsirContent, setTafsirContent] = useState<string | null>(null);
-    const [tafsirSource, setTafsirSource] = useState<string>('');
-
-    // Loading states
-    const [isLoading, setIsLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-
-    // Dialogue Narratif mode
-    const [narrativeMode, setNarrativeMode] = useState(false);
-    const isNarrativeSurah = NARRATIVE_SURAHS.includes(selectedSurah);
-
-    // TTS state
-    const [isSpeaking, setIsSpeaking] = useState(false);
-    const [isTtsLoadingState, setIsTtsLoadingState] = useState(false);
-
-    // Flag to track if we're initializing from Shazam (to avoid resetting ayah)
-
-
-    // Read from sessionStorage on mount (from Shazam navigation)
+    const [params, setParams] = useSearchParams();
+    const location = useLocation();
+    const [resume] = useState(savedPassage);
+    const query = params.has('surah') || params.has('ayah') || params.has('edition') ? params : new URLSearchParams(resume);
+    const chapter = chapters.find(c => c.id === Number(query.get('surah'))) || chapters[0];
+    const surah = chapter.id;
+    const requested = Number(query.get('ayah'));
+    const ayah = Number.isInteger(requested) && requested > 0 && requested <= chapter.count ? requested : 1;
+    const edition = AVAILABLE_TAFSIRS.find(item => String(item.id) === query.get('edition')) || frenchEdition;
+    const bilingual = edition.id === 'safha_fr' && query.get('compare') === 'ar';
+    const layout = usePupitreLayout(true, 'course');
+    const splitOnWideScreen = bilingual && layout.choice === 'auto' && layout.layout === 'plain' && layout.device.width >= 620;
+    const layoutState = splitOnWideScreen ? {...layout, layout: 'book' as const} : layout;
+    function makeParams(s: number, a: number, id: string | number, compare: boolean) {
+        const next = new URLSearchParams({surah: String(s), ayah: String(a), edition: String(id)});
+        if (compare && id === 'safha_fr') next.set('compare', 'ar');
+        return next;
+    }
+    const move = (s: number, a: number, id = edition.id, compare = bilingual) =>
+        setParams(makeParams(s, a, id, compare), {replace: true, state: location.state});
+    const key = makeParams(surah, ayah, edition.id, bilingual).toString();
+    const goBack = useSmartBack('/read?surah='+surah+'&ayah='+ayah);
+    const [search, setSearch] = useState('');
+    const [verse, setVerse] = useState<{key:string; value:Awaited<ReturnType<typeof fetchVerseText>>} | null>(null);
+    const [verseAttempt, retryVerse] = useState(0);
+    const verseKey = surah + ':' + ayah;
     useEffect(() => {
-        const shazamResult = sessionStorage.getItem('shazamResult');
-        if (shazamResult) {
-            try {
-                const { surah, ayah, tafsirId } = JSON.parse(shazamResult);
-                if (surah) setSelectedSurah(surah);
-                if (ayah) {
-                    setSelectedAyah(ayah);
-
-                }
-                if (tafsirId) setSelectedTafsir(tafsirId);
-                sessionStorage.removeItem('shazamResult'); // Clear after reading
-            } catch (e) {
-                console.error('Failed to parse shazamResult', e);
-            }
-        }
-    }, []);
-
-    // Update max ayahs when surah changes
-    useEffect(() => {
-        const surah = surahs.find(s => s.number === selectedSurah);
-        if (surah) {
-            setMaxAyahs(surah.numberOfAyahs);
-
-        }
-    }, [selectedSurah, surahs]);
-
-    // Fetch tafsir when selection changes
-    useEffect(() => {
-        const loadTafsir = async () => {
-            setIsLoading(true);
-            setError(null);
-
-            try {
-                // Fetch verse text and tafsir in parallel
-                const [verse, tafsir] = await Promise.all([
-                    fetchVerseText(selectedSurah, selectedAyah),
-                    fetchTafsir(selectedTafsir, selectedSurah, selectedAyah)
-                ]);
-
-                if (verse) {
-                    setVerseText(verse);
-                }
-
-                if (tafsir) {
-                    // Clean HTML tags from tafsir text
-                    const cleanText = tafsir.text
-                        .replace(/<[^>]*>/g, '')
-                        .replace(/&nbsp;/g, ' ')
-                        .replace(/&amp;/g, '&')
-                        .replace(/&lt;/g, '<')
-                        .replace(/&gt;/g, '>')
-                        .replace(/\\n/g, '\n'); // Handle escaped newlines from some APIs
-
-                    setTafsirContent(cleanText);
-                    setTafsirSource(tafsir.resource_name || 'Ibn Kathir');
-                } else {
-                    setTafsirContent(null);
-                    setError(t('tafsir.unavailable', 'Tafsir non disponible pour ce verset'));
-                }
-            } catch (err) {
-                setError(t('tafsir.loadError', 'Erreur lors du chargement du tafsir'));
-                console.error(err);
-            } finally {
-                setIsLoading(false);
-            }
+        const controller = new AbortController();
+        const show = (value: Awaited<ReturnType<typeof fetchVerseText>>) => {
+            if (!controller.signal.aborted) setVerse({key:verseKey,value});
         };
-
-        loadTafsir();
-    }, [selectedSurah, selectedAyah, selectedTafsir]);
-
-    const handleShare = async () => {
-        if (navigator.share && verseText && tafsirContent) {
-            const verseTitle = `${currentSurah?.name} (${SURAH_NAMES_FR[selectedSurah] || currentSurah?.englishNameTranslation}) - Verset ${selectedAyah}`;
-            try {
-                await navigator.share({
-                    title: verseTitle,
-                    text: `${verseTitle}\n\n${verseText.arabic}\n\n${verseText.translation.replace(/<[^>]*>/g, '')}\n\nTafsir (${tafsirSource}) :\n${tafsirContent}\n\nSachez que vous pouvez trouver cette explication et bien plus sur l'application Quran Coach 🕌\nhttps://qurancoach.com`
-                });
-            } catch (err) {
-                console.log("Partage annulé ou échoué", err);
-            }
-        }
-    };
-
-    const currentSurah = surahs.find(s => s.number === selectedSurah);
-
-    return (
-        <div className="tafsir-page">
-            {/* Header */}
-            <div className="tafsir-header">
-                <button className="tafsir-back-btn" onClick={goBack}>
-                    <ChevronLeft size={24} />
-                </button>
-                <h1 className="tafsir-title">
-                    <BookOpen size={24} />
-                    {t('tafsir.title', 'Tafsir')}
-                </h1>
-                <span className="tafsir-subtitle">التفسير</span>
-
-                {/* Narrative Mode Toggle */}
-                {isNarrativeSurah && (
-                    <button
-                        className={`tafsir-narrative-toggle ${narrativeMode ? 'active' : ''}`}
-                        onClick={() => setNarrativeMode(!narrativeMode)}
-                        title={t('tafsir.narrativeMode', 'Mode Dialogue Narratif')}
-                    >
-                        <Users size={18} />
-                        {t('tafsir.dialogues', 'Dialogues')}
-                    </button>
-                )}
-            </div>
-
-            {/* Selectors */}
-            <div className="tafsir-selectors">
-                {/* Surah Selector */}
-                <div className="tafsir-selector">
-                    <label>{t('common.surah', 'Sourate')}</label>
-                    <div className="tafsir-select-wrapper">
-                        <select
-                            value={selectedSurah}
-                            onChange={(e) => {setSelectedSurah(parseInt(e.target.value));setSelectedAyah(1);}}
-                        >
-                            {surahs.map((s) => (
-                                <option key={s.number} value={s.number}>
-                                    {s.number}. {s.name} - {SURAH_NAMES_FR[s.number] || s.englishNameTranslation}
-                                </option>
-                            ))}
-                        </select>
-                        <ChevronDown size={16} />
-                    </div>
-                </div>
-
-                {/* Ayah Selector */}
-                <div className="tafsir-selector">
-                    <label>{t('common.verse', 'Verset')}</label>
-                    <div className="tafsir-select-wrapper">
-                        <select
-                            value={selectedAyah}
-                            onChange={(e) => setSelectedAyah(parseInt(e.target.value))}
-                        >
-                            {Array.from({ length: maxAyahs }, (_, i) => i + 1).map((n) => (
-                                <option key={n} value={n}>{n}</option>
-                            ))}
-                        </select>
-                        <ChevronDown size={16} />
-                    </div>
-                </div>
-
-                {/* Tafsir Source Selector */}
-                <div className="tafsir-selector tafsir-selector--wide">
-                    <label>{t('tafsir.source', "Source d'Exégèse")}</label>
-                    <div className="tafsir-select-wrapper">
-                        <select
-                            value={selectedTafsir}
-                            onChange={(e) => {
-                                const val = e.target.value;
-                                setSelectedTafsir(isNaN(Number(val)) ? val : Number(val));
-                            }}
-                        >
-                            {AVAILABLE_TAFSIRS.map((t) => (
-                                <option key={t.id} value={t.id}>
-                                    {t.name} ({t.language.toUpperCase()})
-                                </option>
-                            ))}
-                        </select>
-                        <ChevronDown size={16} />
-                    </div>
-                </div>
-            </div>
-
-            {/* Current Verse Display */}
-            {verseText && (
-                <div className="tafsir-verse-card">
-                    <div className="tafsir-verse-header">
-                        <span className="tafsir-verse-ref">
-                            {currentSurah?.name} ({SURAH_NAMES_FR[selectedSurah] || currentSurah?.englishNameTranslation}) - {t('common.verse', 'Verset')} {selectedAyah}
-                        </span>
-                    </div>
-                    <div className="tafsir-verse-arabic" dir="rtl">
-                        {formatDivineNames(verseText.arabic)}
-                    </div>
-                    <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
-                        <button
-                            className={`tafsir-tts-btn ${isSpeaking ? 'active' : ''}`}
-                            onClick={async () => {
-                                if (isSpeaking) {
-                                    // Stop current audio
-                                    const audio = window.tafsirAudioPlayer;
-                                    if (audio) {
-                                        audio.pause();
-                                        audio.currentTime = 0;
-                                    }
-                                    setIsSpeaking(false);
-                                } else {
-                                    setIsTtsLoadingState(true);
-                                    try {
-                                        // 1. Fetch the exact audio URL for the current Surah and Ayah
-                                        const { fetchAyahAudioUrl } = await import('../lib/quranApi');
-                                        const audioUrl = await fetchAyahAudioUrl(selectedSurah, selectedAyah);
-
-                                        if (!audioUrl) {
-                                            console.error('Audio non disponible pour ce verset.');
-                                            setIsTtsLoadingState(false);
-                                            return;
-                                        }
-
-                                        // 2. Play the audio using a single shared audio element on window to avoid duplicates
-                                        if (!window.tafsirAudioPlayer) {
-                                            window.tafsirAudioPlayer = new Audio();
-                                        }
-                                        const audio = window.tafsirAudioPlayer;
-
-                                        audio.src = Object.assign(audioUrl, { crossOrigin: "anonymous" }); // to handle CORS if needed
-                                        // some quran.com urls don't need crossOrigin, but it's safe to add
-
-                                        audio.onended = () => setIsSpeaking(false);
-                                        audio.onerror = () => {
-                                            console.error('Erreur de lecture audio');
-                                            setIsSpeaking(false);
-                                        };
-
-                                        setIsSpeaking(true);
-                                        await audio.play();
-
-                                    } catch (error) {
-                                        console.error('Failed to play audio:', error);
-                                        setIsSpeaking(false);
-                                    } finally {
-                                        setIsTtsLoadingState(false);
-                                    }
-                                }
-                            }}
-                            title={isSpeaking ? t('common.stop', 'Arrêter') : t('tafsir.listenVerse', 'Écouter le verset')}
-                            style={{ flex: 1 }}
-                        >
-                            {isTtsLoadingState ? <Loader2 size={16} className="spin" /> : <Volume2 size={16} />}
-                            <span>{isSpeaking ? t('common.stop', 'Arrêter') : t('common.listen', 'Écouter')}</span>
-                        </button>
-                        <button
-                            className="tafsir-tts-btn"
-                            onClick={handleShare}
-                            title={t('common.share', 'Partager')}
-                            style={{ flex: 1 }}
-                        >
-                            <Share2 size={16} />
-                            <span>{t('common.share', 'Partager')}</span>
-                        </button>
-                    </div>
-                    <div className="tafsir-verse-translation">
-                        {formatDivineNames(verseText.translation.replace(/<[^>]*>/g, ''))}
-                    </div>
-                </div>
-            )}
-
-            {/* Tafsir Content */}
-            <div className="tafsir-content-card">
-                <div className="tafsir-content-header">
-                    <span className="tafsir-content-label">{t('tafsir.exegesis', 'Exégèse')}</span>
-                    <span className="tafsir-content-source">{tafsirSource}</span>
-                </div>
-
-                {isLoading ? (
-                    <div className="tafsir-loading">
-                        <Loader2 size={32} className="spin" />
-                        <span>{t('tafsir.loading', 'Chargement du tafsir...')}</span>
-                    </div>
-                ) : error ? (
-                    <div className="tafsir-error">
-                        <p>{error}</p>
-                    </div>
-                ) : tafsirContent ? (
-                    <div className={`tafsir-text ${narrativeMode ? 'narrative-mode' : ''}`}>
-                        {narrativeMode ? (
-                            // Dialogue Narratif rendering
-                            tafsirContent.split('\n').map((paragraph, idx) => {
-                                const trimmed = paragraph.trim();
-                                if (!trimmed) return null;
-
-                                // Detect dialogue patterns (quotes, colons after names)
-                                const isDialogue = /^[\"\u00AB\u201C]|:\s*[\"\u00AB\u201C]|\u0642\u0627\u0644/.test(trimmed);
-                                const isSpeaker = /^[A-Z\u0600-\u06FF][^:]+:/.test(trimmed);
-
-                                if (isDialogue || isSpeaker) {
-                                    return (
-                                        <div key={idx} className="dialogue-bubble">
-                                            <MessageCircle size={14} className="dialogue-icon" />
-                                            <p>{formatDivineNames(trimmed)}</p>
-                                        </div>
-                                    );
-                                }
-                                return <p key={idx} className="narrator-text">{formatDivineNames(trimmed)}</p>;
-                            })
-                        ) : (
-                            // Standard rendering
-                            tafsirContent.split('\n').map((paragraph, idx) => (
-                                paragraph.trim() && <p key={idx}>{formatDivineNames(paragraph)}</p>
-                            ))
-                        )}
-                    </div>
-                ) : null}
-            </div>
-
-            {/* Navigation Hint */}
-            <div className="tafsir-nav-hint">
-                <button
-                    onClick={() => setSelectedAyah(Math.max(1, selectedAyah - 1))}
-                    disabled={selectedAyah <= 1}
-                >
-                    ← {t('common.previous', 'Précédent')}
-                </button>
-                <span>{selectedAyah} / {maxAyahs}</span>
-                <button
-                    onClick={() => setSelectedAyah(Math.min(maxAyahs, selectedAyah + 1))}
-                    disabled={selectedAyah >= maxAyahs}
-                >
-                    {t('common.next', 'Suivant')} →
-                </button>
-            </div>
-        </div>
-    );
+        fetchVerseText(surah,ayah,controller.signal).then(show, () => show(null));
+        return () => controller.abort();
+    }, [surah,ayah,verseKey,verseAttempt]);
+    useEffect(() => {
+        try { profileStorage.setItem(resumeKey, key); } catch { /* Private browsing. */ }
+    }, [key]);
+    const v = verse?.key === verseKey ? verse.value : null;
+    const term = normalize(westernDigits(search));
+    const nameTerm = term.replace(/[^\p{L}\p{N}]/gu, '');
+    const matches = nameTerm ? chapters.filter(c => /^\d+$/.test(term) ? c.id === Number(term)
+        : [c.latin, c.name, SURAH_NAMES_FR[c.id]].some(name => normalize(name).replace(/[^\p{L}\p{N}]/gu, '').includes(nameTerm))) : [];
+    const exact = /^(\d{1,3})\s*:\s*(\d{1,3})$/.exec(term);
+    const exactChapter = exact && chapters[Number(exact[1])-1];
+    const exactValid = exact && exactChapter && +exact[2] >= 1 && +exact[2] <= exactChapter.count;
+    const locationQuery = '?surah='+surah+'&ayah='+ayah;
+    const prayerStudy = prayerSurahs.some(item => item.id === surah);
+    return <main className="tafsir-page">
+        <Pupitre title="Tafsir" activity="course" layoutState={layoutState} documentKey={key}>
+        <PupitreTop aria-label="Verset et navigation">
+        <header className="tafsir-header"><button className="tafsir-back-btn" aria-label="Retour" onClick={goBack}><ChevronLeft/></button><h1 className="tafsir-title"><BookOpen/> Tafsir</h1></header>
+        <details className="tafsir-picker"><summary>{chapter.latin} · verset {ayah}</summary>
+            <label>Rechercher une sourate ou un verset<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Al-Baqara ou 2:255"/></label>
+            {term && <div className="tafsir-links">{exactValid ? <button onClick={()=>{move(exactChapter.id,+exact[2]);setSearch('');}}>{exactChapter.latin} · {exact[2]}</button> : matches.length ? matches.map(c=><button key={c.id} onClick={()=>{move(c.id,1);setSearch('');}}>{c.id}. {c.latin}</button>) : 'Aucun passage trouvé.'}</div>}
+            <div className="tafsir-selectors"><label>Sourate<select aria-label="Sourate" value={surah} onChange={e=>move(+e.target.value,1)}>{chapters.map(c=><option key={c.id} value={c.id}>{c.id}. {c.latin} · {SURAH_NAMES_FR[c.id]}</option>)}</select></label>
+            <label>Verset<select aria-label="Verset" value={ayah} onChange={e=>move(surah,+e.target.value)}>{Array.from({length:chapter.count},(_,i)=><option key={i+1}>{i+1}</option>)}</select></label></div>
+            <details className="tafsir-sources"><summary>Juz ‘Amma · 37 sourates</summary>
+                <div className="tafsir-links">{prayerSurahs.filter(c=>c.id!==1).map(c=><button key={c.id} onClick={()=>move(c.id,1)}>{c.id}. {c.latin}</button>)}</div>
+            </details>
+            <details className="tafsir-sources">
+                <summary>Traduction française · {completeFrenchChapters.length} sourates complètes sur {chapters.length}</summary>
+                <div className="tafsir-links">{completeFrenchChapters.map(({chapter}) =>
+                    <button key={chapter.id} onClick={() => move(chapter.id, 1, 'safha_fr')}>{chapter.latin}</button>
+                )}</div>
+                {frenchChapters.length > completeFrenchChapters.length && <p>Passages disponibles dans les autres sourates</p>}
+                <div className="tafsir-links">{frenchChapters.filter(({chapter, verses}) => verses < chapter.count).flatMap(({chapter, ranges}) =>
+                    ranges.map(([, start, end]) => <button key={chapter.id+':'+start} onClick={() => move(chapter.id, start, 'safha_fr')}>{chapter.latin} · {start}{end > start ? '–'+end : ''}</button>)
+                )}</div>
+            </details>
+        </details>
+        <section className="tafsir-verse-card" data-pupitre-anchor={verseKey}><h2>{chapter.latin} · {verseKey}</h2>
+            {v ? <><p className="tafsir-verse-arabic" lang="ar" dir="rtl">{formatDivineNames(v.arabic)}</p><p>{formatDivineNames(tafsirPlainText(v.translation))}</p></> : verse?.key===verseKey ? <button onClick={()=>{setVerse(null); retryVerse(n=>n+1);}}>Recharger le verset</button> : <p role="status">Chargement du verset…</p>}
+            <div className="tafsir-links"><Recitation key={verseKey} surah={surah} ayah={ayah}/><SharePassage key={key} passageKey={key} title={chapter.latin+" · "+verseKey}/></div>
+        </section>
+        <nav className="tafsir-links" aria-label="Étudier ce verset">
+            <Link to={'/read'+locationQuery}>Ouvrir ce verset dans le Mushaf</Link>
+            <Link to={'/hifdh'+locationQuery}>Mémoriser ce verset</Link>
+            <Link to={'/fahm'+locationQuery}>Comprendre ce verset avec Fahm</Link>
+            {prayerStudy && <Link to={'/fahm/priere'+locationQuery}>{surah===1?'Étudier Al-Fatiha en prière':'Étudier ce verset du Juz ‘Amma'}</Link>}
+        </nav>
+            {(edition.id === 'safha_fr' || edition.id === 'safha_ar') && <button className="tafsir-compare" aria-pressed={bilingual} onClick={() => move(surah, ayah, 'safha_fr', !bilingual)}>
+                {bilingual ? 'Fermer la comparaison arabe / français' : 'Comparer le texte arabe et la traduction française'}
+            </button>}
+        {bilingual && <section className="tafsir-content-card" aria-label="Commentaire original en arabe">
+            <details open={layoutState.layout !== 'plain'}>
+                <summary>Texte arabe d’Ibn Kathîr</summary>
+                <TafsirCommentary key={verseKey} edition={arabicEdition} surah={surah} ayah={ayah}/>
+            </details>
+        </section>}
+        </PupitreTop>
+        <PupitreBottom aria-label="Commentaire"><section className="tafsir-content-card">
+            <label>Édition<select aria-label="Édition" value={edition.id} onChange={e=>move(surah,ayah,e.target.value)}>{AVAILABLE_TAFSIRS.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <TafsirCommentary key={verseKey + ':' + edition.id} edition={edition} surah={surah} ayah={ayah} onEdition={id => move(surah, ayah, id)}/>
+        </section>
+        <nav className="tafsir-nav-hint" aria-label="Versets">
+            <button disabled={surah === 1 && ayah === 1} onClick={() => ayah > 1 ? move(surah, ayah-1) : move(surah-1, chapters[surah-2].count)}>← Précédent</button>
+            <span>{ayah} / {chapter.count}</span>
+            <button disabled={surah === chapters.length && ayah === chapter.count} onClick={() => ayah < chapter.count ? move(surah, ayah+1) : move(surah+1, 1)}>Suivant →</button>
+        </nav>
+        <TafsirNote key={verseKey} surah={surah} ayah={ayah}/>
+        </PupitreBottom></Pupitre>
+    </main>;
 }

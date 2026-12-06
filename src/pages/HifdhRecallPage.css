@@ -27,3 +27,30 @@
 .recall-credits { display: block; margin-top: 20px; }
 .recall-clip-status { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; }
 .recall-review button { margin:2px; }
+.recall-book-header,.recall-book-header>div,.recall-page-turns{display:flex;align-items:center;justify-content:space-between;gap:.45rem;flex-wrap:wrap}
+.recall-book-header h1{font-size:clamp(1.15rem,4vw,1.65rem)}
+.recall-book{display:flex;width:100%;min-width:0;justify-content:center;--iq-paper:#f4ecd8;--iq-ink:#362d22;--iq-meta:#776344;--iq-gold:#baa06a;--iq-rule:#557360}
+.recall-book .iq-scaled-page{margin:0}.recall-page-turns{font-size:.84rem;margin-block:.4rem}
+.recall-book .iq-word-masked>span{visibility:hidden}.recall-book .iq-word-masked{background:#806f4c38}
+.recall-book .study-framed{background:#bb985b24;box-shadow:inset 0 -1px #93764066}
+.recall-book .iq-word-tracked{box-shadow:inset 0 -2px #3073a9}
+.recall-repair{border-inline-start:3px solid var(--color-accent);padding:.6rem}
+.recall-book .iq-paper{left:0;top:0;direction:ltr}
+.text-reader-settings .iq-word-embedded{position:static;inset:auto;transform:none;width:auto;max-height:none;overflow:visible;margin:0;padding:0;box-shadow:none;background:transparent}
+.recall-enrich{position:absolute;bottom:0;left:0;font:12px system-ui}
+.recall-passage-settings{margin:.5rem 0}.recall-passage-settings summary{font-size:.875rem;cursor:pointer;color:var(--color-text-secondary)}
+.recall-book-header h1{margin:.2em 0}.recall-book-header button{min-height:44px}
+.recall-page .pupitre-upper{min-width:0}
+.recall-study-actions{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.recall-page:has(.pupitre-root:not([data-pupitre-layout=plain])) .recall-book-header{visibility:hidden}
+body:has(.recall-page .pupitre-root:not([data-pupitre-layout=plain])) .text-reader-settings[open]{
+  inset:var(--pupitre-sheet-top) auto auto var(--pupitre-sheet-left);
+  margin:0;width:var(--pupitre-sheet-width);max-width:var(--pupitre-sheet-width);
+  max-height:var(--pupitre-sheet-height);box-sizing:border-box;
+}
+@media(max-width:619px){
+  body:has(.recall-page) .text-reader-settings:has(.iq-word-embedded){
+    top:auto;bottom:0;margin:0 auto;width:100%;max-height:62dvh;
+  }
+}
+body:has(.recall-page) .text-reader-settings:has(.iq-word-embedded)::backdrop{backdrop-filter:none;background:#09111530}

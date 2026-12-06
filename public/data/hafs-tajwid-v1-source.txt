@@ -1,0 +1,15 @@
+Couche locale d’annotations du tajwid, récitation Hafs
+D’après « quran-tajweed » (cpfair), annotations de la version Tanzil Uthmani 2017.
+Licence des annotations et de la couche adaptée : CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/cpfair/quran-tajweed/tree/496f71cd191da00fa2a37ded79dbbddb033bb0ad
+https://raw.githubusercontent.com/cpfair/quran-tajweed/496f71cd191da00fa2a37ded79dbbddb033bb0ad/output/tajweed.hafs.uthmani-pause-sajdah.json
+
+Les positions de caractères ont été reportées sur les mots de l’édition locale
+déjà utilisée par Quran Coach. Le fichier ne contient pas de texte coranique.
+Le texte de référence Tanzil Uthmani 2017 sert uniquement à vérifier les positions.
+https://github.com/cpfair/quran-tajweed/files/7281388/quran-uthmani.txt
+https://tanzil.net/docs/text_license
+
+Génération depuis ces fichiers inchangés :
+python3 scripts/build-hafs-tajwid.py annotations.json quran-uthmani.txt

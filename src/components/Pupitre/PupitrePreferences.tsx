@@ -13,11 +13,12 @@ export function PupitrePreferences({state}:{state:ReturnTypeOfLayout}){
  const groupId=useId();
  const spread=useInteractiveReaderStore(s=>s.bookSpread),setSpread=useInteractiveReaderStore(s=>s.setBookSpread);
  const reader=state.activity==='reader';
+ const memorisation=state.activity==='memorization';
  const fixed=state.device.folded&&(state.layout==='desk'?state.device.vertical:state.layout==='book'&&state.device.horizontal);
  const selected=reader&&state.choice==='plain'&&spread?'spread':state.choice;
  const options=[
-  {value:'auto',label:'Automatique',detail:'Suit la posture de l’écran'},
-  {value:'plain',label:reader?'Une page':'Lecture',detail:reader?'Le Mushaf en pleine largeur':'Tout le contenu dans un espace'},
+  {value:'auto',label:'Automatique',detail:memorisation?'Une page en portrait, deux sur écran large en paysage':'Suit la posture de l’écran'},
+  {value:'plain',label:reader||memorisation?'Une page':'Lecture',detail:memorisation?'Une seule page dans chaque orientation':reader?'Le Mushaf en pleine largeur':'Tout le contenu dans un espace'},
   ...(reader?[{value:'spread',label:'Livre ouvert',detail:'Deux pages sur écran large'}]:[]),
   {value:'book',label:reader?'Lecture + étude':'Contenu + outils',detail:reader?'Le passage et son explication côte à côte':'Deux espaces côte à côte'},
   {value:'desk',label:'Pupitre',detail:'Lecture en haut, commandes en bas'},

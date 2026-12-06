@@ -1,0 +1,238 @@
+import type { QuranLabFinding } from '../../lib/quranLabFeedback';
+import { isBriefVowel, type pronunciationSites, type HeardSound } from './pronunciationLive';
+
+type WordForm = { units: number[]; focus: number; needsPause?: boolean; needsContinuation?: boolean; prefix?: number };
+type WordPractice = { forms: WordForm[]; next: number[][]; qalqalah?: boolean; otherWords?: number[][] };
+type WordResult = { status: 'matched'; first: number; consumed: number; focus?: HeardSound } | { status: 'waiting' | 'repeat' | 'unclear' };
+
+const shortVowel = (unit: number) => unit >= 31 && unit <= 33;
+const consonant = (unit: number) => unit >= 2 && unit <= 29;
+
+function sameSound(expected: number, heard: number | undefined, inPrecedingWord: boolean) {
+    if (expected===heard) return true;
+    return inPrecedingWord && heard!==undefined
+        && (shortVowel(expected) && heard===expected+3 || shortVowel(heard) && expected===heard+3);
+}
+
+function phoneDistance(expected: readonly number[], heard: readonly number[]) {
+    let costs = Uint8Array.from({ length: expected.length + 1 }, (_, index) => index);
+    for (const [index, unit] of heard.entries()) {
+        const row = new Uint8Array(costs.length);
+        row[0] = index + 1;
+        for (let n = 1; n <= expected.length; n++) {
+            row[n] = Math.min(row[n - 1] + 1, costs[n] + 1, costs[n - 1] + Number(unit !== expected[n - 1]));
+        }
+        costs = row;
+    }
+    return costs[expected.length];
+}
+
+export function startsWithJoinedArticle(units: readonly number[], text: string) {
+    return units.length > 0 && units[0] !== 2 && text.startsWith('ٱل');
+}
+
+export function wordPractice(sites: ReturnType<typeof pronunciationSites>, finding: QuranLabFinding | { kind: 'word'; word: number }, text: string, nextText = '',
+    followingVerse: ReturnType<typeof pronunciationSites> = [], precedingSpelling?: (word: number) => string): WordPractice | null {
+    const word = sites.filter(site => site.word === finding.word);
+    if (!word.length) return null;
+    const focus = finding.kind === 'word' ? -1 : word.findIndex(site => site.unit === finding.unit
+        && (site.id === finding.expected || (finding.expected === undefined && (finding.check==='madd' || finding.check==='qalqalah'))));
+    if (finding.kind !== 'word' && focus < 0) return null;
+    const units = word.map(site => site.id);
+    const forms: WordForm[] = [{ units, focus }];
+    if (finding.kind==='madd' && finding.check==='madd' && units[focus]>=34 && units[focus]<=36) {
+        forms.push({ units: units.map((id,i)=>i===focus?id-3:id), focus });
+    }
+
+    // The isolated recording pronounces the article's hamzat al-wasl.
+    if (startsWithJoinedArticle(units, text)) {
+        for (const form of [...forms]) {
+            forms.push({ units: [2, 31, ...form.units], focus: focus < 0 ? focus : focus + 2 });
+            // Some fresh microphone takes retain the vowel of waṣl but lose its onset.
+            forms.push({ units: [31, ...form.units], focus: focus < 0 ? focus : focus + 1 });
+        }
+    } else if (text.startsWith('ٱل') && units[0]===2 && shortVowel(units[1]) && focus!==0) {
+        forms.push({ units:units.slice(1), focus:focus<0 ? focus : focus-1 });
+    }
+    // Allow a stop on the last consonant, unless the final vowel is the sound being practised.
+    for (const form of [...forms]) {
+        // In connected speech the streaming decoder can absorb the final
+        // nasal token into the join. Keep the whole word and verify the next onset.
+        if (form.focus < 0 && form.units.at(-1)===30 && shortVowel(form.units.at(-2) ?? 0)) {
+            forms.push({ ...form, units:form.units.slice(0,-1), needsContinuation:true });
+            // In isolation (waqf), a nūn sākinah word (e.g. عَن، مِن، أَن) is pronounced with clear ن (26) instead of ikhfāʾ/ghunnah (30).
+            if (/ن[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]*$/u.test(text)) {
+                forms.push({ ...form, units:[...form.units.slice(0,-1), 26], needsPause:true });
+            }
+        }
+        if (form.focus < form.units.length - 1 && shortVowel(form.units[form.units.length - 1])) {
+            forms.push({ ...form, units: form.units.slice(0, -1), needsPause: true });
+            // Written tanwīn on a final alif can be read with madd ʿiwaḍ at a stop.
+            if (form.units.at(-1)===31 && /(?:[\u064b\u08f0][\u0610-\u06ed]*[اى]|[اى][\u0610-\u06ed]*[\u064b\u08f0])[\u0610-\u06ed]*$/u.test(text)) {
+                forms.push({ ...form, units:[...form.units.slice(0,-1),34], needsPause:true });
+            }
+        }
+    }
+    if (precedingSpelling) {
+        const isolated = [...forms];
+        const starts = new Set([finding.word-1,finding.word-2,1].filter(from=>from>=1 && from<finding.word));
+        for (const from of starts) {
+            const prefix = sites.filter(site=>site.word>=from && site.word<finding.word).map(site=>site.id);
+            if (!prefix.length) continue;
+            // The decoder can lose the opening hamza after the mic resumes.
+            // Keep the entire word being checked, including any hamza it requires.
+            const variants: {units:number[]; needsContinuation?:boolean}[] = [{units:prefix}];
+            if (startsWithJoinedArticle(prefix,precedingSpelling(from))) {
+                variants.push({units:[2,31,...prefix]}, {units:[31,...prefix]});
+            } else if (prefix[0]===2 && shortVowel(prefix[1]) && prefix.length>=4) {
+                variants.push({units:prefix.slice(1)});
+            } else if (finding.kind!=='word' && from===finding.word-1 && consonant(prefix[0])
+                && shortVowel(prefix[1]) && prefix.slice(2).some(consonant)) {
+                // A restart in context can clip the start of the preceding word.
+                variants.push({units:prefix.slice(1)});
+                if (consonant(prefix.at(-1)!) && prefix.at(-1)!==units[0] && units.filter(consonant).length>=3) {
+                    variants.push({units:prefix.slice(-1),needsContinuation:true});
+                }
+            }
+            for (const {units:lead,needsContinuation} of variants) {
+                for (const form of isolated) {
+                    forms.push({ ...form, units:[...lead,...form.units], prefix:lead.length,
+                        focus:form.focus < 0 ? -1 : lead.length+form.focus,
+                        needsContinuation:needsContinuation || form.needsContinuation });
+                }
+            }
+        }
+    }
+    const followingWord = sites.filter(site => site.word === finding.word + 1);
+    const next = (followingWord.length ? followingWord : followingVerse).slice(0, 2).map(site => site.id);
+    const starts = startsWithJoinedArticle(next, nextText) ? [next, [2, 31, ...next]] : [next];
+    if (finding.kind !== 'word') return { forms, next: starts, ...(finding.kind==='qalqalah' && {qalqalah:true}) };
+    const otherWords: number[][] = [];
+    for (const verse of [sites, followingVerse]) {
+        let last = 0;
+        for (const site of verse) {
+            if (verse === sites && site.word === finding.word) continue;
+            if (site.word !== last) { last = site.word; otherWords.push([]); }
+            otherWords.at(-1)!.push(site.id);
+        }
+    }
+    return { forms, next: starts, otherWords };
+}
+
+export function matchRepeatedWord(practice: WordPractice, sounds: readonly HeardSound[], bar: number, final = false,
+    wordConfirmed = false): WordResult {
+    const decoded = sounds.flatMap((sound, index) => sound.id !== bar && sound.id !== 0 ? [{ sound, index }] : []);
+    const [onset, start] = decoded;
+    // The microphone can capture a detached glottal onset before the corrected word.
+    // Ignore it only when the word starts after a pause on its expected consonant.
+    const detachedHamza = onset?.sound.id === 2 && onset.sound.lastMs - onset.sound.firstMs <= 40
+        && start && start.sound.id !== 2 && consonant(start.sound.id) && start.sound.firstMs - onset.sound.lastMs >= 160
+        && practice.forms.some(({ units, prefix }) => !prefix && units[0] === start.sound.id);
+    const openingSize = Math.min(3, decoded.length);
+    const startsWithExpectedSound = practice.forms.some(({units})=>openingSize>0 && units.length>=openingSize
+        && decoded.slice(0,openingSize).every(({sound},n)=>sameSound(units[n],sound.id,true)));
+    const restartedWord = decoded.slice(1,7).findIndex(({ sound }, index) => {
+        const previous = decoded[index].sound;
+        const brief = previous.lastMs - onset.sound.firstMs <= (startsWithExpectedSound ? 220 : 420);
+        return brief && sound.firstMs - previous.lastMs >= 300 && consonant(sound.id)
+            && practice.forms.some(({units,prefix})=>units[0]===sound.id && units[0]!==onset.sound.id
+                && (!prefix || !startsWithExpectedSound));
+    });
+    // A brief, disconnected sound can precede a fresh attempt in context.
+    // The full corrected word must still match.
+    const heard = decoded.slice(detachedHamza ? 1 : restartedWord + 1);
+    const confident = (sound: HeardSound, minimum: number) => sound.confidence !== null && sound.confidence >= minimum;
+    for (const { units, focus, needsPause, needsContinuation, prefix = 0 } of practice.forms) {
+        if (heard.length < units.length) continue;
+        const tail = heard.slice(units.length);
+        const following = tail.length > 0 && practice.next.some(prefix => prefix.length > 0
+            && tail.slice(0, prefix.length).every(({ sound }, n) => sound.id === prefix[n]));
+        if (needsContinuation && !practice.next.some(start => start.length >= 2 && tail.length >= start.length
+            && start.every((unit,index) => tail[index].sound.id===unit && confident(tail[index].sound,.85)))) continue;
+        const stopped = tail.length
+            ? tail[0].sound.firstMs - heard[units.length - 1].sound.lastMs >= 160
+            : final;
+        // A partial stream can look like the entire word until the ending settles.
+        // For a full form the next token can still be wrong and checked separately.
+        if (!tail.length && !final || needsPause && !following && !stopped) continue;
+        if (units.every((unit, n) => {
+            const sound = heard[n].sound;
+            const matches = sameSound(unit,sound.id,n<prefix)
+                || practice.qalqalah && n!==focus && isBriefVowel(unit,sound,heard[n+1]?.sound);
+            return matches && confident(sound,focus<0 ? .65 : n===focus ? .85 : .55);
+        })) {
+            const first=heard[prefix].index;
+            const consumed=heard[units.length - 1].index + 1;
+            return focus<0 ? { status:'matched',first,consumed } : { status:'matched',first,consumed,focus:heard[focus].sound };
+        }
+    }
+    if (final && practice.otherWords && heard.length) {
+        // The microphone can mislabel a single frame at the onset of a word
+        // spoken alone. Only an omission can be repaired from the lexical
+        // identity of the word; a specific sound still needs a precise match.
+        const first = heard[0].sound;
+        const second = heard[1]?.sound;
+        const clippedOnset = consonant(first.id) && second && first.lastMs-first.firstMs<=40
+            && second.firstMs-first.lastMs<=160;
+        if (clippedOnset) {
+            const ids = heard.map(({sound}) => sound.id);
+            const tail = ids.slice(1);
+            const distinct = new Set(tail.filter(consonant)).size>=3 && tail.filter(shortVowel).length>=2;
+            const ambiguous = practice.otherWords.some(word => {
+                const stem = shortVowel(word.at(-1) ?? 0) ? word.slice(0,-1) : word;
+                return ids.length>=stem.length && ids.length<=word.length
+                    && ids.every((id,index) => id===word[index]);
+            });
+            if (distinct && !ambiguous && heard.slice(1).every(({sound})=>confident(sound,.9))
+                && practice.forms.some(({ units, prefix, needsContinuation }) => !prefix && !needsContinuation
+                    && units.length===ids.length && consonant(units[0]) && units[0]!==first.id
+                    && tail.every((id,index)=>id===units[index+1]))) {
+                return { status:'matched', first:heard[0].index, consumed:heard.at(-1)!.index+1 };
+            }
+        }
+    }
+    if (wordConfirmed) {
+        // A lexical confirmation can validate a whole-word repair with a slightly incomplete
+        // phone decode. A fault on a specific phoneme still requires that phoneme to match.
+        const matches = new Map<number, {first: number; distance: number}>();
+        for (const {units,focus,needsContinuation,prefix=0} of practice.forms) {
+            if (focus>=0 || needsContinuation || !units.slice(0,prefix).every((unit,index)=>sameSound(unit,heard[index]?.sound.id,true))) continue;
+            const target = units.slice(prefix);
+            const consonants = target.filter(consonant);
+            if (consonants.length<4) continue;
+            for (let end=Math.max(prefix+4,units.length-2);end<=Math.min(units.length+1,heard.length);end++) {
+                const tail=heard.slice(end);
+                const following=practice.next.some(start=>start.length>=2 && start.every((unit,index)=>tail[index]?.sound.id===unit));
+                if (!following && !(final && !tail.length)) continue;
+                const observed = heard.slice(prefix,end).map(entry=>entry.sound);
+                if (!observed.every(sound=>confident(sound,.83))) continue;
+                const actual = observed.map(sound=>sound.id);
+                const core = actual.filter(consonant);
+                if (core.length!==consonants.length || core.at(-1)!==consonants.at(-1)
+                    || core.filter((unit,index)=>unit!==consonants[index]).length>1) continue;
+                const distance=phoneDistance(target,actual);
+                const consumed=heard[end-1].index+1;
+                if (distance<=2 && distance<(matches.get(consumed)?.distance??Infinity)) {
+                    matches.set(consumed,{first:heard[prefix].index,distance});
+                }
+            }
+        }
+        const candidates=[...matches.entries()].sort((a,b)=>a[1].distance-b[1].distance);
+        const best=candidates[0];
+        if (best && best[1].distance!==candidates[1]?.[1].distance) {
+            return {status:'matched',first:best[1].first,consumed:best[0]};
+        }
+    }
+    if (!final) return { status: 'waiting' };
+    if (practice.forms.some(({ units, focus, prefix = 0 }) => focus < 0 && heard.length <= units.length
+        && heard.every(({sound}, index) => sameSound(units[index],sound.id,index<prefix)))) return { status:'unclear' };
+    const clearSubstitution = practice.forms.some(({ units, focus, prefix = 0 }) => {
+        if (focus < 0) return heard.length >= Math.max(2, units.length - 1)
+            && units.slice(0,prefix).every((id,n)=>sameSound(id,heard[n]?.sound.id,true))
+            && heard.length <= units.length + 2 && heard.every(({ sound }) => confident(sound, .85));
+        const target = heard[focus]?.sound;
+        return heard.length >= units.length && target && target.id !== units[focus] && confident(target, .88)
+            && units.every((unit, n) => n === focus || sameSound(unit,heard[n].sound.id,n<prefix) && confident(heard[n].sound,.65));
+    });
+    return { status: clearSubstitution ? 'repeat' : 'unclear' };
+}

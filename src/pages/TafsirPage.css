@@ -376,3 +376,30 @@
         transform: translateX(0);
     }
 }
+.tafsir-picker, .tafsir-sources {margin: 1rem 0;}
+.tafsir-page summary {cursor:pointer; padding:.7rem 0; font-weight:600;}
+.tafsir-page label {display:grid; gap:.4rem; margin:.6rem 0; min-width:0;}
+.tafsir-page select, .tafsir-picker input {width:100%; min-height:44px; padding:.6rem; color:inherit; font:inherit; background:var(--color-bg-secondary); border:1px solid var(--color-border);border-radius:8px;}
+.tafsir-links {display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; margin:.7rem 0;}
+.tafsir-links button, .tafsir-links a {min-height:44px; display:inline-flex; align-items:center; padding:.4rem .8rem; color:var(--color-text-primary); background:var(--color-bg-secondary); border:1px solid var(--color-border);border-radius:8px;}
+.tafsir-text p {max-width:70ch; margin-inline:auto; overflow-wrap:anywhere;}
+.tafsir-text[lang=ar] {font-family:var(--font-arabic);line-height:2;font-size:1.35rem;}
+.tafsir-reference {max-width:min(36rem,92vw); max-height:80dvh; padding:1.25rem; border:1px solid var(--color-border);border-radius:1rem;background:var(--color-bg-secondary);color:var(--color-text-primary);}
+.tafsir-reference::backdrop {background:#080912b8;}
+.tafsir-page textarea {width:100%; min-height:6rem; color:inherit; background:var(--color-bg-secondary);font:inherit;}
+.tafsir-page .pupitre-root:not([data-pupitre-layout=plain]) .tafsir-header {margin:0; padding:.75rem 3rem;}
+.tafsir-page .pupitre-root:not([data-pupitre-layout=plain]) .tafsir-back-btn {top:.2rem; left:.2rem;}
+.tafsir-picker input,.tafsir-page select,.tafsir-links>* {min-width:0;}
+.tafsir-reference p[lang=ar] {font:1.55rem/2 var(--font-arabic);margin:.7rem 0;}
+.tafsir-text h3 {max-width:65ch;margin:1.25rem auto .5rem;font-size:1.05em;}
+.tafsir-compare {
+    display: block;
+    margin: .75rem 0 1rem;
+    min-height: 44px;
+    padding: .5rem .85rem;
+    color: var(--color-text-primary);
+    background: var(--color-bg-secondary);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+}
+.tafsir-compare[aria-pressed=true] { border-color: #c9a84c; }

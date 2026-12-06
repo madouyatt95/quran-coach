@@ -21,7 +21,12 @@ final class QuranCoachBridgeViewController: CAPBridgeViewController {
         webView?.scrollView.alwaysBounceHorizontal = false
         bridge?.registerPluginInstance(QuranCoachCarPlugin())
         bridge?.registerPluginInstance(SpeechRecognition())
+        bridge?.registerPluginInstance(QuranLabVoicePlugin())
         bridge?.registerPluginInstance(layoutPlugin)
+        let args = ProcessInfo.processInfo.arguments
+        if let idx = args.firstIndex(of: "-qcStartPath"), idx + 1 < args.count {
+            Self.pendingWidgetPath = args[idx + 1]
+        }
     }
 
     override func viewDidLayoutSubviews() {

@@ -7,13 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		CA2026110200000000000003 /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2026110200000000000013; };
-		CA2026110200000000000002 /* CarAudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2026110200000000000012; };
-		CA2026110200000000000001 /* CarAudioData.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2026110200000000000011; };
-		CD3150000000000000000001 /* QuranCoachWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD3150000000000000000003; };
-		CD3150000000000000000002 /* QuranCoachWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD3150000000000000000003; };
-		CD3140000000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CD3140000000000000000003; };
-		CD3140000000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CD3140000000000000000003; };
 		0FA1B6A7C2EB7D30073785FD /* SpeechRecognitionCapacitor8.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF4BA4C2F04F5DDAD12B0D42 /* SpeechRecognitionCapacitor8.swift */; };
 		19776C437D4D176C374387AC /* QuranCoachCarPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11AE041D80B299DA87DA2DEC /* QuranCoachCarPlugin.swift */; };
 		1B4B6379DA8CFCAA87AD31DA /* QuranCoachWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 63BC5BE66D5422B0BADC3028 /* QuranCoachWidgets.appex */; };
@@ -26,11 +19,22 @@
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
+		51A10B202612040000000103 /* TajweedFormer in Frameworks */ = {isa = PBXBuildFile; productRef = 51A10B202612040000000102 /* TajweedFormer */; };
+		51A10B202612040000000105 /* QuranLabVoicePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A10B202612040000000104 /* QuranLabVoicePlugin.swift */; };
+		6F4A2597C6C4731FEE373C0B /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 633CDEF8EEFBBA7F8FFE621F /* Foundation.framework */; };
 		7F901ABCE2CC9B3D524BF040 /* QuranCoachBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D710351AB019B65825A20D1 /* QuranCoachBridgeViewController.swift */; };
 		9EF788DC33135D99D7B09FAC /* Plugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710367487D09141C8F15B169 /* Plugin.swift */; };
+		ACB019098C2558E91C25EEE7 /* MemorizationCoachUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE86D8A42F6490BFB8079DCF /* MemorizationCoachUITests.swift */; };
 		ADAB00000000000000000001 /* adhan-ahmed-1.caf in Resources */ = {isa = PBXBuildFile; fileRef = ADAA00000000000000000001 /* adhan-ahmed-1.caf */; };
 		ADAB00000000000000000002 /* adhan-ahmed-2.caf in Resources */ = {isa = PBXBuildFile; fileRef = ADAA00000000000000000002 /* adhan-ahmed-2.caf */; };
 		ADAB00000000000000000003 /* adhan-ahmed-fajr.caf in Resources */ = {isa = PBXBuildFile; fileRef = ADAA00000000000000000003 /* adhan-ahmed-fajr.caf */; };
+		CA2026110200000000000001 /* CarAudioData.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2026110200000000000011 /* CarAudioData.swift */; };
+		CA2026110200000000000002 /* CarAudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2026110200000000000012 /* CarAudioPlayer.swift */; };
+		CA2026110200000000000003 /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2026110200000000000013 /* CarPlaySceneDelegate.swift */; };
+		CD3140000000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CD3140000000000000000003 /* PrivacyInfo.xcprivacy */; };
+		CD3140000000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CD3140000000000000000003 /* PrivacyInfo.xcprivacy */; };
+		CD3150000000000000000001 /* QuranCoachWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD3150000000000000000003 /* QuranCoachWidgetData.swift */; };
+		CD3150000000000000000002 /* QuranCoachWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD3150000000000000000003 /* QuranCoachWidgetData.swift */; };
 		D5B9C8B4C2104B7ED312EEDE /* QuranCoachWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7447242723C776BD158B9A71 /* QuranCoachWidgets.swift */; };
 /* End PBXBuildFile section */
 
@@ -41,6 +45,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 2B5C10444B7E97DDCADA057D;
 			remoteInfo = QuranCoachWidgets;
+		};
+		ECF8C42ECF349D62090DDBD2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 504EC3031FED79650016851F;
+			remoteInfo = App;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -59,11 +70,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		CA2026110200000000000013 /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
-		CA2026110200000000000012 /* CarAudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarAudioPlayer.swift; sourceTree = "<group>"; };
-		CA2026110200000000000011 /* CarAudioData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarAudioData.swift; sourceTree = "<group>"; };
-		CD3150000000000000000003 /* QuranCoachWidgetData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/QuranCoachWidgetData.swift; sourceTree = SOURCE_ROOT; };
-		CD3140000000000000000003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
 		11AE041D80B299DA87DA2DEC /* QuranCoachCarPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuranCoachCarPlugin.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
@@ -74,6 +80,8 @@
 		504EC3111FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
+		51A10B202612040000000104 /* QuranLabVoicePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranLabVoicePlugin.swift; sourceTree = "<group>"; };
+		5ADDF3B45EDCB2E0C83AABAD /* AppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5D710351AB019B65825A20D1 /* QuranCoachBridgeViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuranCoachBridgeViewController.swift; sourceTree = "<group>"; };
 		633CDEF8EEFBBA7F8FFE621F /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		63BC5BE66D5422B0BADC3028 /* QuranCoachWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QuranCoachWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -83,6 +91,12 @@
 		ADAA00000000000000000001 /* adhan-ahmed-1.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "adhan-ahmed-1.caf"; sourceTree = "<group>"; };
 		ADAA00000000000000000002 /* adhan-ahmed-2.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "adhan-ahmed-2.caf"; sourceTree = "<group>"; };
 		ADAA00000000000000000003 /* adhan-ahmed-fajr.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "adhan-ahmed-fajr.caf"; sourceTree = "<group>"; };
+		CA2026110200000000000011 /* CarAudioData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarAudioData.swift; sourceTree = "<group>"; };
+		CA2026110200000000000012 /* CarAudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarAudioPlayer.swift; sourceTree = "<group>"; };
+		CA2026110200000000000013 /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
+		CD3140000000000000000003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
+		CD3150000000000000000003 /* QuranCoachWidgetData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/QuranCoachWidgetData.swift; sourceTree = SOURCE_ROOT; };
+		EE86D8A42F6490BFB8079DCF /* MemorizationCoachUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MemorizationCoachUITests.swift; sourceTree = "<group>"; };
 		FF4BA4C2F04F5DDAD12B0D42 /* SpeechRecognitionCapacitor8.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SpeechRecognitionCapacitor8.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -91,6 +105,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				51A10B202612040000000103 /* TajweedFormer in Frameworks */,
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -100,6 +115,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				2DBC803E54591DB8D05DF674 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9DCDD9B3E8D6115CE3ACB125 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6F4A2597C6C4731FEE373C0B /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -131,6 +154,7 @@
 				467FD20BED45B75DDBACC3E3 /* QuranCoachWidgets */,
 				504EC3051FED79650016851F /* Products */,
 				B008399F0A9C74507EA540D5 /* Frameworks */,
+				D77DFAE03603F6AB5C9ABC23 /* AppUITests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -139,6 +163,7 @@
 			children = (
 				504EC3041FED79650016851F /* App.app */,
 				63BC5BE66D5422B0BADC3028 /* QuranCoachWidgets.appex */,
+				5ADDF3B45EDCB2E0C83AABAD /* AppUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -158,6 +183,7 @@
 				504EC3131FED79650016851F /* Info.plist */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
+				51A10B202612040000000104 /* QuranLabVoicePlugin.swift */,
 				5D710351AB019B65825A20D1 /* QuranCoachBridgeViewController.swift */,
 				CA2026110200000000000011 /* CarAudioData.swift */,
 				CA2026110200000000000012 /* CarAudioPlayer.swift */,
@@ -175,6 +201,15 @@
 				1704C56093A51F2CEDD02A75 /* iOS */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		D77DFAE03603F6AB5C9ABC23 /* AppUITests */ = {
+			isa = PBXGroup;
+			children = (
+				EE86D8A42F6490BFB8079DCF /* MemorizationCoachUITests.swift */,
+			);
+			name = AppUITests;
+			path = AppUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -213,11 +248,30 @@
 			);
 			name = App;
 			packageProductDependencies = (
+				51A10B202612040000000102 /* TajweedFormer */,
 				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
 			productType = "com.apple.product-type.application";
+		};
+		917851C15FDB9B5DD8FF911D /* AppUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 633B959ED0D519C6934508F9 /* Build configuration list for PBXNativeTarget "AppUITests" */;
+			buildPhases = (
+				45A6C53CDAE997A267335BD9 /* Sources */,
+				9DCDD9B3E8D6115CE3ACB125 /* Frameworks */,
+				D3BBD036EA80142B1D3FD4AF /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5CC0B8B980C881AFE1E0D2FE /* PBXTargetDependency */,
+			);
+			name = AppUITests;
+			productName = AppUITests;
+			productReference = 5ADDF3B45EDCB2E0C83AABAD /* AppUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 /* End PBXNativeTarget section */
 
@@ -233,6 +287,9 @@
 						LastSwiftMigration = 1100;
 						ProvisioningStyle = Automatic;
 					};
+					917851C15FDB9B5DD8FF911D = {
+						TestTargetID = 504EC3031FED79650016851F;
+					};
 				};
 			};
 			buildConfigurationList = 504EC2FF1FED79650016851F /* Build configuration list for PBXProject "App" */;
@@ -245,6 +302,7 @@
 			);
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
+				51A10B202612040000000101 /* XCRemoteSwiftPackageReference "tajweedformer-apple" */,
 				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
@@ -253,6 +311,7 @@
 			targets = (
 				504EC3031FED79650016851F /* App */,
 				2B5C10444B7E97DDCADA057D /* QuranCoachWidgets */,
+				917851C15FDB9B5DD8FF911D /* AppUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -283,15 +342,31 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D3BBD036EA80142B1D3FD4AF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		45A6C53CDAE997A267335BD9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				ACB019098C2558E91C25EEE7 /* MemorizationCoachUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3001FED79650016851F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				CD3150000000000000000001 /* QuranCoachWidgetData.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
+				51A10B202612040000000105 /* QuranLabVoicePlugin.swift in Sources */,
 				7F901ABCE2CC9B3D524BF040 /* QuranCoachBridgeViewController.swift in Sources */,
 				CA2026110200000000000001 /* CarAudioData.swift in Sources */,
 				CA2026110200000000000002 /* CarAudioPlayer.swift in Sources */,
@@ -314,6 +389,12 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		5CC0B8B980C881AFE1E0D2FE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = App;
+			target = 504EC3031FED79650016851F /* App */;
+			targetProxy = ECF8C42ECF349D62090DDBD2 /* PBXContainerItemProxy */;
+		};
 		E27BCA6A1797C68EB5245AC7 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = QuranCoachWidgets;
@@ -342,6 +423,24 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		09753CD9119CB69AB9F013BD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = A3PR55X9BY;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.qurancoach.app.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = App;
+			};
+			name = Debug;
+		};
 		39D52DB51AB5EA1991684897 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -349,8 +448,8 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuranCoachWidgets/QuranCoachWidgetsExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = A3PR55X9BY;
 				CURRENT_PROJECT_VERSION = 33;
+				DEVELOPMENT_TEAM = A3PR55X9BY;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuranCoachWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -481,8 +580,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = A3PR55X9BY;
 				CURRENT_PROJECT_VERSION = 33;
+				DEVELOPMENT_TEAM = A3PR55X9BY;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -505,8 +604,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = A3PR55X9BY;
 				CURRENT_PROJECT_VERSION = 33;
+				DEVELOPMENT_TEAM = A3PR55X9BY;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -522,6 +621,25 @@
 			};
 			name = Release;
 		};
+		EB7160A7A8263A4B3040CB32 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = A3PR55X9BY;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.qurancoach.app.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = App;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 		F35001478655F0A8EF383FA1 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -529,8 +647,8 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = QuranCoachWidgets/QuranCoachWidgetsExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = A3PR55X9BY;
 				CURRENT_PROJECT_VERSION = 33;
+				DEVELOPMENT_TEAM = A3PR55X9BY;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuranCoachWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -565,6 +683,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		633B959ED0D519C6934508F9 /* Build configuration list for PBXNativeTarget "AppUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EB7160A7A8263A4B3040CB32 /* Release */,
+				09753CD9119CB69AB9F013BD /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		ACEC74526FC7C7773503B11F /* Build configuration list for PBXNativeTarget "QuranCoachWidgets" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -583,11 +710,27 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		51A10B202612040000000101 /* XCRemoteSwiftPackageReference "tajweedformer-apple" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Quran-Lab/tajweedformer-apple";
+			requirement = {
+				kind = exactVersion;
+				version = 4.0.5;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		4D22ABE82AF431CB00220026 /* CapApp-SPM */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */;
 			productName = "CapApp-SPM";
+		};
+		51A10B202612040000000102 /* TajweedFormer */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 51A10B202612040000000101 /* XCRemoteSwiftPackageReference "tajweedformer-apple" */;
+			productName = TajweedFormer;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

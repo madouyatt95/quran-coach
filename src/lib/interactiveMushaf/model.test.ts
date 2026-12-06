@@ -23,6 +23,14 @@ describe('Interactive Mushaf data integrity',()=>{
         ]);
         expect(parseTajweedSegments(undefined,'الْحَمْدُ')).toEqual([{text:'الْحَمْدُ',rule:null}]);
     });
+    it('keeps the outer madd color on a nested mark and recognizes source aliases',()=>{
+        expect(parseTajweedSegments('<rule class=madda_normal><rule class=custom-alef-maksora>ٰ</rule></rule>طَ<rule class=qalaqah>قۡ</rule>', '')).toEqual([
+            {text:'ٰ',rule:'madda_normal'}, {text:'طَ',rule:null}, {text:'قۡ',rule:'qalqalah'},
+        ]);
+        expect(parseTajweedSegments('<rule class=madda_obligatory_monfasel>َآ</rule><rule class=slnt>وۡ</rule>', '')).toEqual([
+            {text:'َآ',rule:'madda_separated'}, {text:'وۡ',rule:'silent'},
+        ]);
+    });
     it('resolves word audio from the verse and visible word position, not the shifted API audio_url',()=>{
         expect(quranWordAudioUrl('2:13',13)).toBe('https://audio.qurancdn.com/wbw/002_013_013.mp3');
         expect(quranWordAudioUrl('2:13',14)).toBe('https://audio.qurancdn.com/wbw/002_013_014.mp3');

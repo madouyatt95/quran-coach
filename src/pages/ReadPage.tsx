@@ -119,7 +119,7 @@ export function ReadPage() {
                 <MushafPage onVoiceHost={setVoiceHost} />
             )}
 
-            {location.pathname === '/read' && <LiveFollowPanel host={voiceHost} />}
+            {location.pathname === '/read' && <LiveFollowPanel chooseUsage={viewMode==="tajweed-interactive"} host={voiceHost} />}
             {location.pathname === '/read' && !liveActive && viewMode !== 'tajweed-interactive' && <MushafGestureNavigator key={viewMode}/>}
             <SideMenu isOpen={showMenu} onClose={() => setShowMenu(false)} />
 

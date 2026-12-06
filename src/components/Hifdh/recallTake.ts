@@ -8,6 +8,7 @@ export class RecallTake {
     private blocks = new Map<number, Int16Array>();
     private end = 0;
     private markers = new Map<string, number>();
+    get durationMs() { return this.end / 16; }
     append(samples: Float32Array, startMs: number) {
         const first = Math.round(startMs * RATE / 1000);
         const length = Math.min(samples.length, LIMIT - first);
@@ -25,10 +26,16 @@ export class RecallTake {
         if (!this.markers.has(key) && ms >= 0 && ms < LIMIT / 16) this.markers.set(key, Math.round(ms * 16));
     }
     has(key: string) { const sample = this.markers.get(key); return sample !== undefined && sample <= this.end && this.end > 0; }
+    fullRecording() {
+        return this.end ? this.slice(0, this.end) : null;
+    }
     clip(key: string) {
         if (!this.has(key)) return null;
         const center = this.markers.get(key)!;
         const first = Math.max(0, center - 3 * RATE), last = Math.min(this.end, center + 2 * RATE);
+        return this.slice(first,last);
+    }
+    private slice(first:number,last:number) {
         const pcm = new Int16Array(last - first);
         for (let i = first; i < last;) {
             const offset = i % RATE, count = Math.min(last - i, RATE - offset);

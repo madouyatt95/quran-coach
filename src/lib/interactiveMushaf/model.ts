@@ -1,6 +1,7 @@
 import verifiedLayout from './verified-layout.json';
 import chapters from './chapters.json';
 import type { Ayah } from '../../types';
+import { canonicalTajwidRule } from './tajwidRules';
 
 export const EDITION = 'qpc-v4-1441h';
 export type PageNumber = number;
@@ -50,16 +51,23 @@ function decodeTajweedEntities(text:string) {
 export function parseTajweedSegments(markup:string|undefined, fallback:string):TajweedSegment[] {
     if(!markup)return [{text:fallback,rule:null}];
     const html=markup.replace(/<span\s+class=['"]?end['"]?[^>]*>[^<]*<\/span>/gi,'');
-    const tag=/<(tajweed|rule)\b[^>]*\bclass=['"]?([a-z_]+)['"]?[^>]*>([\s\S]*?)<\/\1>/gi;
-    const segments:TajweedSegment[]=[];let cursor=0,match:RegExpExecArray|null;
-    const append=(raw:string,rule:string|null)=>{
-        const text=decodeTajweedEntities(raw.replace(/<[^>]*>/g,''));
-        if(!text)return;
-        const previous=segments.at(-1);
-        if(previous&&previous.rule===rule)previous.text+=text;else segments.push({text,rule});
-    };
-    while((match=tag.exec(html))!==null){append(html.slice(cursor,match.index),null);append(match[3],match[2].toLowerCase());cursor=tag.lastIndex;}
-    append(html.slice(cursor),null);
+    const segments: TajweedSegment[] = [];
+    const rules: (string | null)[] = [];
+    for (const [part] of html.matchAll(/<[^<>]+>|[^<]+/gu)) {
+        const opening = part.match(/^<(?:tajweed|rule)\b[^>]*\bclass\s*=\s*['"]?([\w-]+)/i);
+        if (opening) {
+            const name = opening[1].toLowerCase();
+            rules.push(name.startsWith('custom-') ? rules.at(-1) ?? null : canonicalTajwidRule(name));
+        } else if (/^<\/(?:tajweed|rule)\s*>$/i.test(part)) {
+            rules.pop();
+        } else if (!part.startsWith('<')) {
+            const text = decodeTajweedEntities(part);
+            const rule = rules.at(-1) ?? null;
+            const previous = segments.at(-1);
+            if (previous?.rule === rule) previous.text += text;
+            else segments.push({text,rule});
+        }
+    }
     return segments.length?segments:[{text:fallback,rule:null}];
 }
 export function canonicalPage(data:PageResponse) {

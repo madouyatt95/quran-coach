@@ -1,0 +1,11 @@
+Source : Quran Lab, Quran Tajweed Phonetics 1.1.0, NPL-1.2.
+https://huggingface.co/datasets/Quran-Lab/quran-tajweed-phonetics
+
+Fichier quran_phonetics.jsonl, SHA-256
+5c54b75410f099045deb733301b843be2dca4d3b407c16f6b6bc75e0dc76aeaf
+
+Jointure en unités TajweedFormer avec quran-g2p, commit 7eeba12.
+https://github.com/Quran-Lab/quran-g2p/tree/7eeba12
+
+Les annotations compactes des 114 sourates sont distribuées sous NPL-1.2.
+Voir LICENSE.txt. Le script scripts/build-quranlab-annotations.py les reconstitue.

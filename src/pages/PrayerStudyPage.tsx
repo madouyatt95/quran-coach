@@ -7,7 +7,7 @@ import {
   FRENCH_SOURCE,
 } from '../lib/interactiveMushaf/french';
 import arabicWords from '../lib/fahm/prayer-words-ar.json';
-import { sourceUrl } from '../lib/fahm/learning';
+import { sourceUrl, validTarget } from '../lib/fahm/learning';
 import { useFahmLearningStore } from '../stores/fahmLearningStore';
 import { getAudioUrl, fetchSurahTranslation } from '../lib/quranApi';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -39,6 +39,15 @@ export default function PrayerStudyPage() {
   const due = records
     .filter((r) => r.due <= Date.now())
     .sort((a, b) => a.due - b.due);
+  if (params.has('surah') && !prayerSurahs.some(c => c.id === resumeSurah)) {
+    return <main className="fahm-shell">
+      <BackButton fallback="/fahm" />
+      <h1>Étude de la récitation en prière</h1>
+      <p>Ce parcours couvre Al-Fatiha et les sourates 78 à 114.</p>
+      {validTarget(resumeSurah, requested) && <Link to={'/fahm?surah=' + resumeSurah + '&ayah=' + requested}>Étudier {resumeSurah}:{requested} avec Fahm</Link>}
+      <p><Link to="/fahm/priere">Choisir un passage du parcours</Link></p>
+    </main>;
+  }
   const next = prayerSurahs[prayerSurahs.indexOf(chapter) + 1];
   return (
     <main className="fahm-shell">
@@ -263,8 +272,9 @@ function Study({
         <Link
           to={`/tafsir?surah=${surah}&ayah=${ayah}&edition=french_mokhtasar`}
         >
-          Comprendre avec le tafsir
+          Lire Al-Mokhtasar
         </Link>
+        <Link to={`/tafsir?surah=${surah}&ayah=${ayah}&edition=safha_fr`}>Lire le tafsir d’Ibn Kathîr</Link>
         <a href={sourceUrl(target)} target="_blank" rel="noreferrer">
           Al-Mokhtasar ↗
         </a>

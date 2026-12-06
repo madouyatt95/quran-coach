@@ -3,7 +3,7 @@ import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {MemoryRouter} from 'react-router-dom';
 import {expect,it,vi} from 'vitest';
-vi.mock('../../../lib/tafsirApi',()=>({fetchTafsir:vi.fn(async()=>({text:'<p>Explication sourcée</p>',resource_name:'Mokhtasar'}))}));
+vi.mock('../../../lib/tafsirApi',async(importOriginal)=>({...await importOriginal<typeof import('../../../lib/tafsirApi')>(),fetchTafsir:vi.fn(async()=>({text:'<p>Explication sourcée</p>',resource_name:'Mokhtasar'}))}));
 import {MushafDeskStudy,type DeskStudySnapshot} from './MushafDeskStudy';
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
 it('keeps a pinned explanation across page changes and can follow the current selection again',async()=>{

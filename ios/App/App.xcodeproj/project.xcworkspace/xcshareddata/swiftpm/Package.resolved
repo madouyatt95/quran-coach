@@ -1,5 +1,5 @@
 {
-  "originHash" : "88b726a48e9630a246ca8eeb87f58c9582b17435192802b29383a2cbb8c6722f",
+  "originHash" : "05d45cc5bd90a403176e7d4fd2fd7fecc182311c2a23a895e18ab978cafcb85c",
   "pins" : [
     {
       "identity" : "capacitor-swift-pm",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "db363927d3a954e3ea24d2e72b6e9814769a84be",
         "version" : "2.1.1"
+      }
+    },
+    {
+      "identity" : "tajweedformer-apple",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Quran-Lab/tajweedformer-apple",
+      "state" : {
+        "revision" : "2390eb21ce9d81cec47bf212fc3e5ba18fc7e2ed",
+        "version" : "4.0.5"
       }
     }
   ],

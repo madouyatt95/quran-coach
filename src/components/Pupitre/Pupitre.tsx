@@ -17,7 +17,7 @@ export function Pupitre({title,children,enabled=true,layoutState,activity='reade
  const nativeFold=state.device.nativeFold?.layout===layout?state.device.nativeFold:null;
  usePupitreContinuity(root,`${layout}:${state.ratio}:${continuityKey}`,documentKey);
  useLayoutEffect(()=>{
-  if(layout==='plain'||activity!=='reader')return;
+  if(layout==='plain'||(activity!=='reader'&&activity!=='memorization'))return;
   const lower=root.current?.querySelector<HTMLElement>('.pupitre-lower');if(!lower)return;
   const names=['top','left','width','height'] as const;
   const measure=()=>{const r=lower.getBoundingClientRect();for(const name of names)document.documentElement.style.setProperty(`--pupitre-sheet-${name}`,`${r[name]}px`);};

@@ -9,9 +9,11 @@ import { useQuranStore } from '../../stores/quranStore';
 import { useAudioPlayerStore } from '../../stores/audioPlayerStore';
 import { useLiveFollowStore } from '../../stores/liveFollowStore';
 import './LiveFollow.css';
+import {ReaderSettingsDialog} from './ReaderSettingsDialog';
 import { useSettingsStore } from '../../stores/settingsStore';
 
-export function LiveFollowPanel({ host }: { host?: HTMLElement | null }) {
+export function LiveFollowPanel({ host, chooseUsage=false }: { host?: HTMLElement | null; chooseUsage?:boolean }) {
+  const [passage,setPassage]=useState<string|null>(null);
   const [showStatus, setShowStatus] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -113,10 +115,17 @@ export function LiveFollowPanel({ host }: { host?: HTMLElement | null }) {
   }, [location.key, location.pathname, location.search, location.state, navigate, start]);
   const control = <section className={`live-follow-panel ${active ? 'is-active' : ''} ${host ? '' : 'live-follow-panel--fallback'}`} aria-label="Suivi de récitation">
     <button className="live-follow-toggle" title={active ? 'Arrêter le suivi' : 'Suivre la voix'} aria-pressed={active}
-      onClick={active ? () => {stop();setMessage('Suivi arrêté.');setShowStatus(false);} : () => void start()}
-      aria-label={active ? 'Arrêter le suivi en direct' : 'Suivre une récitation en direct'}>
+      onClick={active ? () => {stop();setMessage('Suivi arrêté.');setShowStatus(false);} : () => chooseUsage ? setPassage(host?.dataset.passage||'1:1') : void start()}
+      aria-label={active ? 'Arrêter le suivi en direct' : chooseUsage?'Choisir l’usage du micro':'Suivre une récitation en direct'}>
       {active ? <Square size={18}/> : <Mic size={19}/>}
     </button>
+    {passage&&<ReaderSettingsDialog title="Que souhaitez-vous faire ?" edition={'VERSET '+passage} onClose={()=>setPassage(null)}>
+        <button onClick={()=>{setPassage(null);void start();}}>Suivre ma lecture</button>
+        {([['coach','Réciter avec le coach'],['memory','Réciter de mémoire'],['listen','Mémoriser par l’écoute'],['record','Enregistrer ma récitation']] as const).map(([intent,label])=><button key={intent} onClick={()=>{
+            const [surah,ayah]=passage.split(':');setPassage(null);
+            navigate('/hifdh/recall?'+new URLSearchParams({surah,ayah,mode:intent}));
+        }}>{label}</button>)}
+    </ReaderSettingsDialog>}
     {showStatus && <div className="live-follow-status">
       <span className="live-follow-status__dot" aria-hidden="true"/>
       <span role="status">{message}{progress !== null && ` · ${Math.floor(progress)} %`}</span>

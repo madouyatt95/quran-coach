@@ -1,64 +1,61 @@
-/**
- * SCRIPT D'EXTRACTION TAFSIR IBN KATHIR (FR)
- * Ce script permet de transformer un texte structuré (ex: copié d'un PDF)
- * en un fichier JSON compatible avec l'application Quran Coach.
- * 
- * Usage: node scripts/process_tafsir.js input.txt output.json
+/** Import a French edition transcribed with standalone "Sourate N" and "Verset A à B" headings.
+ * node scripts/process_tafsir.js input.txt output.json [--complet]
  */
+import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 
-const fs = require('fs');
-const path = require('path');
-
-const inputFile = process.argv[2];
-const outputFile = process.argv[3] || 'french_ibnkathir_local.json';
-
-if (!inputFile) {
-    console.error("Erreur : Veuillez spécifier un fichier d'entrée (.txt)");
-    process.exit(1);
+const counts = JSON.parse(readFileSync(new URL('../src/lib/interactiveMushaf/chapters.json', import.meta.url))).map(ch => ch.count);
+function convert(input, complete) {
+    const mapped = {};
+    let surah, range, lines = [];
+    function flush() {
+        if (!range) return;
+        const text = lines.join('\n').trim();
+        if (!text) throw Error('Commentaire vide pour ' + surah + ':' + range[0]);
+        for (let a = range[0]; a <= range[1]; a++) {
+            const key = surah + ':' + a;
+            if (Object.hasOwn(mapped, key)) throw Error('Passages superposés pour ' + key);
+            mapped[key] = text;
+        }
+        range = undefined;
+        lines = [];
+    }
+    for (const raw of input.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+        const line = raw.trim();
+        const chapter = /^Sourate\s+(\d+)(?:\s*[:–—-]\s*.+)?$/iu.exec(line);
+        const passage = /^Versets?\s+(\d+)(?:\s*(?:à|[-–—])\s*(\d+))?\s*:?$/iu.exec(line);
+        if (chapter) {
+            flush();
+            surah = Number(chapter[1]);
+            if (!counts[surah - 1]) throw Error('Sourate inconnue : ' + surah);
+        } else if (passage) {
+            flush();
+            const from = Number(passage[1]), to = Number(passage[2] ?? passage[1]);
+            if (!surah || from < 1 || to < from || to > counts[surah - 1]) throw Error('Plage invalide : ' + line);
+            range = [from, to];
+        } else if (range) lines.push(raw);
+        else if (line) throw Error('Texte hors passage à rattacher avant import : ' + line.slice(0, 60));
+    }
+    flush();
+    const actual = Object.keys(mapped).length, expected = counts.reduce((sum,n) => sum + n, 0);
+    if (!actual || (complete && actual !== expected)) throw Error('Couverture : ' + actual + ' / ' + expected + ' versets');
+    return mapped;
 }
 
 try {
-    const content = fs.readFileSync(inputFile, 'utf8');
-    const lines = content.split('\n');
-    const tafsirMap = {};
-
-    let currentSurah = 1;
-    let currentAyah = 1;
-
-    console.log("Démarrage du parsing...");
-
-    lines.forEach(line => {
-        // Détection de Sourates (ex: "Sourate 1 : Al-Fatiha")
-        const surahMatch = line.match(/Sourate\s+(\d+)/i);
-        if (surahMatch) {
-            currentSurah = parseInt(surahMatch[1]);
-            console.log(`- Traitement de la Sourate ${currentSurah}`);
-            return;
-        }
-
-        // Détection de Versets (ex: "Verset 1" ou "Verset 1 à 3")
-        const ayahMatch = line.match(/Verset\s+(\d+)/i);
-        if (ayahMatch) {
-            currentAyah = parseInt(ayahMatch[1]);
-            return;
-        }
-
-        // Accumulation du texte si la ligne n'est pas vide
-        const trimmed = line.trim();
-        if (trimmed.length > 10) { // On ignore les lignes trop courtes ou bruits d'extraction
-            const key = `${currentSurah}:${currentAyah}`;
-            if (!tafsirMap[key]) {
-                tafsirMap[key] = trimmed;
-            } else {
-                tafsirMap[key] += "\n\n" + trimmed;
-            }
-        }
-    });
-
-    fs.writeFileSync(outputFile, JSON.stringify(tafsirMap, null, 2), 'utf8');
-    console.log(`\nSuccès ! Fichier JSON généré : ${outputFile}`);
-    console.log(`Total Versets extraits : ${Object.keys(tafsirMap).length}`);
-
-} catch (err) {
-    console.error("Erreur lors du traitement :", err.message);
+    const [input, output = 'french_ibnkathir_local.json', flag] = process.argv.slice(2);
+    if (!input || output.startsWith('--') || (flag && flag !== '--complet') || resolve(input) === resolve(output)) {
+        throw Error('Usage : node scripts/process_tafsir.js input.txt output.json [--complet]');
+    }
+    const data = convert(readFileSync(input, 'utf8'), flag === '--complet');
+    const tmp = output + '.' + randomUUID() + '.tmp';
+    try {
+        writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', {flag:'wx'});
+        renameSync(tmp, output);
+    } finally { try { unlinkSync(tmp); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
+    console.log(Object.keys(data).length + ' versets indexés');
+} catch (e) {
+    console.error(e.message);
+    process.exitCode = 1;
 }

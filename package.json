@@ -25,6 +25,7 @@
     "@capacitor/local-notifications": "^8.0.2",
     "@capacitor/preferences": "^8.0.1",
     "@gradio/client": "^2.0.4",
+    "@quran-lab/tajweedformer": "4.0.3",
     "@supabase/supabase-js": "^2.95.3",
     "@tilawa/core": "0.4.0",
     "@tilawa/hifdh-v2": "npm:@tilawa/core@2.0.1",

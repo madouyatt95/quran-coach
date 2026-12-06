@@ -7,6 +7,8 @@ import { LiveFollowPanel } from './LiveFollowPanel';
 import { useLiveFollowStore } from '../../stores/liveFollowStore';
 import type { TrackingCallbacks } from '../../lib/tilawa/service';
 const mocks=vi.hoisted(()=>({start:vi.fn(),stop:vi.fn(),fetch:vi.fn(),go:vi.fn(),loaded:[] as {surah:number;numberInSurah:number;page:number}[]}));
+// These cases exercise loading the text reader after a voice match.
+vi.mock('../../stores/settingsStore',()=>({useSettingsStore:{getState:()=>({viewMode:'mushaf'})}}));
 vi.mock('../../lib/tilawa/service',()=>({tilawaService:{startTracking:mocks.start,stop:mocks.stop}}));
 vi.mock('../../lib/tilawa/assets',()=>({tilawaPackStatus:vi.fn().mockResolvedValue({ready:true}),downloadTilawaPack:vi.fn()}));
 vi.mock('../../lib/quranApi',()=>({fetchSurah:mocks.fetch}));

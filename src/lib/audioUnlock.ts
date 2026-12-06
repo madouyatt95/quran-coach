@@ -4,6 +4,13 @@
 
 let audioUnlocked = false;
 let audioContext: AudioContext | null = null;
+const silentAudio = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+/** Call before asynchronous source lookup so Safari grants playback to this element. */
+export function primeAudioElement(audio: HTMLAudioElement) {
+    audio.src = silentAudio;
+    return audio.play();
+}
 
 /**
  * Check if running as PWA standalone on iOS
@@ -51,11 +58,10 @@ export async function unlockAudio(): Promise<boolean> {
 
         // Also try to unlock via HTML5 Audio element
         const audio = new Audio();
-        audio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
         audio.volume = 0.01;
 
         try {
-            await audio.play();
+            await primeAudioElement(audio);
             audio.pause();
         } catch {
             // Ignore - not critical

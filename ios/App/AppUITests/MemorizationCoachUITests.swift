@@ -1,0 +1,268 @@
+import XCTest
+
+final class MemorizationCoachUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    private func dismissSystemPermissionIfPresent() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = springboard.alerts.firstMatch
+        if alert.exists {
+            for label in ["Autoriser", "Allow", "OK", "Autoriser lors de l’utilisation"] {
+                let btn = alert.buttons[label]
+                if btn.exists {
+                    NSLog("[UITEST] DISMISSING_SYSTEM_ALERT label=%@", label)
+                    btn.tap()
+                    return
+                }
+            }
+        }
+    }
+
+    private func findButton(_ app: XCUIApplication, matching labels: [String], timeout: TimeInterval = 10) -> XCUIElement? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            dismissSystemPermissionIfPresent()
+            for label in labels {
+                let btn = app.buttons[label].firstMatch
+                if btn.exists { return btn }
+                let menuItem = app.menuItems[label].firstMatch
+                if menuItem.exists { return menuItem }
+                let byText = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", label)).firstMatch
+                if byText.exists { return byText }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
+        return nil
+    }
+
+    private func currentAyahFromRef(_ label: String) -> Int? {
+        guard let open = label.lastIndex(of: "("),
+              let close = label.lastIndex(of: ")"),
+              open < close else { return nil }
+        let inside = label[label.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
+        return Int(inside)
+    }
+
+    private func safeReadout(_ app: XCUIApplication, surahPrefix: String, maxCheckAyah: Int = 10) -> (text: String, ayah: Int?, micListeningInCorrection: Bool) {
+        var parts: [String] = []
+        var ayah: Int? = nil
+        var micInCorrection = false
+
+        for a in 1...maxCheckAyah {
+            let ref = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "\(surahPrefix)\(a))")).firstMatch
+            if ref.exists {
+                ayah = a
+                parts.append("\(surahPrefix)\(a))")
+                break
+            }
+        }
+
+        for keyword in [
+            "Mot omis", "Faute", "Lettre incorrecte", "Voyelle", "Qalqala", "Madd", "Chadda",
+            "Relis cette partie", "Répète le mot", "Écoute la prononciation", "Réouverture", "Mot validé", "Bilan de la séance", "Audio indisponible"
+        ] {
+            let match = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", keyword)).firstMatch
+            if match.exists {
+                parts.append(keyword)
+                if keyword == "Relis cette partie" || keyword == "Répète le mot" || keyword == "Audio indisponible" {
+                    micInCorrection = true
+                }
+            }
+        }
+        return (parts.joined(separator: " | "), ayah, micInCorrection)
+    }
+
+    private func attachScreenshot(_ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testOpenTeacherAndMonitorLive() throws {
+        let env = ProcessInfo.processInfo.environment
+        let startPath = env["QC_START_PATH"] ?? "/hifdh?surah=97&ayah=1"
+        let holdSeconds = TimeInterval(env["QC_HOLD_SECONDS"] ?? "42") ?? 42
+        let mode = env["QC_MODE"] ?? "teacher"
+        let surahPrefix = env["QC_SURAH_PREFIX"] ?? "Al-Qadr ("
+        let expectCorrection = env["QC_EXPECT_CORRECTION"] == "1"
+        let expectMinCorrections = Int(env["QC_EXPECT_MIN_CORRECTIONS"] ?? "0") ?? 0
+        let expectAyah = env["QC_EXPECT_AYAH"]
+        let openMistakes = env["QC_OPEN_MISTAKES"] == "1"
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-qcStartPath", startPath]
+
+        app.launch()
+        NSLog("[UITEST] APP_LAUNCHED path=%@", startPath)
+
+        // Wait for the idle capsule mic button to appear
+        let micButton = findButton(
+            app,
+            matching: ["Choisir un mode de récitation", "Choose recitation mode", "اختر وضع التلاوة"],
+            timeout: 20
+        )
+        XCTAssertNotNil(micButton, "Capsule mic button should appear on /hifdh")
+        attachScreenshot("01_mushaf_idle")
+        micButton?.tap()
+
+        // Wait for 5-mode floating popover and pick requested mode
+        let targetLabels: [String] = {
+            switch mode {
+            case "track": return ["Suivi de lecture", "Read tracking", "تتبع القراءة"]
+            case "hifdh": return ["Révision du Hifdh", "Hifdh Review", "مراجعة الحفظ"]
+            default: return ["Maître Coranique", "Quran Teacher", "المعلم القرآني"]
+            }
+        }()
+
+        let modeButton = findButton(app, matching: targetLabels, timeout: 8)
+        XCTAssertNotNil(modeButton, "Floating mode menu item should appear")
+        attachScreenshot("02_mode_popover")
+        modeButton?.tap()
+
+        // Wait for the emerald-green active bar ("Arrêter" / "Stop" / "إيقاف")
+        let stopLabels = ["Arrêter", "Stop", "إيقاف"]
+        let startLabels = ["Commencer la récitation", "Start reciting", "ابدأ التلاوة", "Réessayer", "Try again"]
+        let readyDeadline = Date().addingTimeInterval(40)
+        var stopBtn: XCUIElement? = nil
+        var tappedManualStart = false
+
+        while Date() < readyDeadline {
+            dismissSystemPermissionIfPresent()
+            for label in stopLabels {
+                let candidate = app.buttons[label].firstMatch
+                if candidate.exists {
+                    stopBtn = candidate
+                    break
+                }
+            }
+            if stopBtn != nil { break }
+
+            if !tappedManualStart {
+                for startLabel in startLabels {
+                    let startBtn = app.buttons[startLabel].firstMatch
+                    if startBtn.exists && startBtn.isEnabled {
+                        NSLog("[UITEST] TAPPING_INTRO_START label=%@", startLabel)
+                        startBtn.tap()
+                        tappedManualStart = true
+                        break
+                    }
+                }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        }
+
+        XCTAssertNotNil(stopBtn, "Active green listening bar should appear once QuranLab is ready")
+        attachScreenshot("03_listening_ready")
+        NSLog("[UITEST] READY_FOR_AUDIO mode=%@", mode)
+
+        // Monitor live state transitions while external Mac audio plays
+        let end = Date().addingTimeInterval(holdSeconds)
+        var lastState = ""
+        var lastReadout = ""
+        var correctionCount = 0
+        var resumeCount = 0
+        var sawSummary = false
+        var maxAyahSeen = 1
+        var shotIndex = 4
+        var lastMicPromptedInCorr = false
+
+        while Date() < end {
+            let hasSkip = app.buttons["Passer"].exists || app.buttons["Skip"].exists || app.buttons["تخطي"].exists
+            let hasStop = stopLabels.contains { app.buttons[$0].exists }
+            let hasSummary = app.buttons["Terminer"].exists || app.buttons["Done"].exists || app.buttons["تم"].exists
+
+            let currentState: String
+            if hasSummary {
+                currentState = "SUMMARY"
+                sawSummary = true
+            } else if hasSkip {
+                currentState = "CORRECTION"
+                if lastState != "CORRECTION" {
+                    correctionCount += 1
+                    lastMicPromptedInCorr = false
+                }
+            } else if hasStop {
+                currentState = "LISTENING"
+                if lastState == "CORRECTION" {
+                    resumeCount += 1
+                }
+                lastMicPromptedInCorr = false
+            } else {
+                currentState = "OTHER"
+            }
+
+            let info = safeReadout(app, surahPrefix: surahPrefix)
+            if let a = info.ayah, a > maxAyahSeen {
+                maxAyahSeen = a
+            }
+
+            if currentState == "CORRECTION" && info.micListeningInCorrection && !lastMicPromptedInCorr {
+                lastMicPromptedInCorr = true
+                NSLog("[UITEST] CORRECTION_MIC_READY count=%d readout=%@", correctionCount, info.text)
+            } else if currentState == "CORRECTION" && !info.micListeningInCorrection {
+                lastMicPromptedInCorr = false
+            }
+
+            if currentState != lastState || (!info.text.isEmpty && info.text != lastReadout) {
+                NSLog("[UITEST] STATE=%@ (prev=%@) corr=%d resume=%d maxAyah=%d readout=%@",
+                      currentState, lastState, correctionCount, resumeCount, maxAyahSeen, info.text)
+                if currentState != lastState {
+                    attachScreenshot(String(format: "%02d_state_%@", shotIndex, currentState.lowercased()))
+                    shotIndex += 1
+                    lastState = currentState
+                }
+                lastReadout = info.text
+                if hasSummary { break }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        }
+
+        // If still listening, tap Stop to verify Session Summary
+        if !sawSummary, let stop = findButton(app, matching: stopLabels, timeout: 2) {
+            NSLog("[UITEST] TAPPING_STOP")
+            stop.tap()
+            let doneBtn = findButton(app, matching: ["Terminer", "Done", "تم"], timeout: 6)
+            if doneBtn != nil {
+                sawSummary = true
+                attachScreenshot(String(format: "%02d_summary", shotIndex))
+                shotIndex += 1
+            }
+        }
+
+        // Optionally expand the Erreurs list inside the Session Summary
+        if sawSummary && openMistakes {
+            let errBtn = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Erreurs'")).firstMatch
+            if errBtn.exists {
+                errBtn.tap()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+                attachScreenshot(String(format: "%02d_summary_errors", shotIndex))
+                NSLog("[UITEST] EXPANDED_SUMMARY_ERRORS")
+            }
+        }
+
+        NSLog(
+            "[UITEST] RESULT corrections=%d resumes=%d maxAyah=%d sawSummary=%@",
+            correctionCount,
+            resumeCount,
+            maxAyahSeen,
+            sawSummary ? "true" : "false"
+        )
+
+        if expectCorrection {
+            XCTAssertGreaterThanOrEqual(correctionCount, 1, "Expected at least 1 correction")
+            XCTAssertGreaterThanOrEqual(resumeCount, 1, "Expected automatic resume after correction")
+        }
+        if expectMinCorrections > 0 {
+            XCTAssertGreaterThanOrEqual(correctionCount, expectMinCorrections, "Expected at least \(expectMinCorrections) corrections")
+            XCTAssertGreaterThanOrEqual(resumeCount, expectMinCorrections, "Expected automatic resume after each correction")
+        }
+        if let expectedAyahStr = expectAyah, let expectedAyahNum = Int(expectedAyahStr) {
+            XCTAssertGreaterThanOrEqual(maxAyahSeen, expectedAyahNum, "Expected auto-advance to at least ayah \(expectedAyahNum)")
+        }
+        XCTAssertTrue(sawSummary, "Expected Session Summary sheet to appear")
+    }
+}

@@ -86,6 +86,8 @@
 	<true/>
 	<key>UIBackgroundModes</key>
 	<array><string>audio</string></array>
+	<key>QuranLabKey</key>
+	<string>$(QURANLAB_IOS_DEV_KEY)</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Quran Coach utilise le microphone pour écouter votre récitation et vous aider à mémoriser le Coran.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

@@ -1,4 +1,6 @@
 import {lazy,Suspense} from 'react';
+import {useStudyPreferences,type StudyMode} from './studyPreferences';
+const WordMorphology=lazy(()=>import('../../../arabic/WordMorphology').then(m=>({default:m.WordMorphology})));
 const WordCourseLink=lazy(()=>import('../../../arabic/WordCourseLink'));
 const StoryContextButton=lazy(()=>import('../../Journeys/StoryContextButton'));
 import {fetchVerseRecitation,wordRecitationStart,type VerseRecitation,type WordRecitationStart} from '../../../lib/verseRecitation';
@@ -15,8 +17,9 @@ import {useMushafStudyStore} from '../../../stores/mushafStudyStore';
 import {useSRSStore} from '../../../stores/srsStore';
 // Exact source tags only: do not infer a rule from the glyph's color.
 const LESSONS:Record<string,string>={idgham_ghunnah:'idgham',idgham_wo_ghunnah:'idgham',ikhafa:'ikhfa',ikhfa:'ikhfa',iqlab:'iqlab',qalqalah:'qalqalah',madda_normal:'madd-tabii',ghunnah:'ghunna'};
-export function WordStudyCard({word,font,paper,page,previous,next,onAdjacent,onClose,onTranslation,onBeforePlay,rules,selectedReciter,onContinue,onOptions,embedded=false}:{onOptions?:()=>void;word:MushafWord;font:PageFont;paper:PaperTheme;page:number;previous:boolean;next:boolean;onAdjacent:(delta:number)=>void;onClose:()=>void;onTranslation:()=>void;onBeforePlay:()=>void;rules:Record<string,string>;selectedReciter?:string;onContinue?:(start?:WordRecitationStart)=>void;embedded?:boolean}){
+export function WordStudyCard({word,font,paper,page,previous,next,onAdjacent,onClose,onTranslation,onBeforePlay,rules,selectedReciter,onContinue,onOptions,mode="lecture",embedded=false}:{mode?:StudyMode;onOptions?:()=>void;word:MushafWord;font:PageFont;paper:PaperTheme;page:number;previous:boolean;next:boolean;onAdjacent:(delta:number)=>void;onClose:()=>void;onTranslation:()=>void;onBeforePlay:()=>void;rules:Record<string,string>;selectedReciter?:string;onContinue?:(start?:WordRecitationStart)=>void;embedded?:boolean}){
     const [recitation,setRecitation]=useState<{key:string;reciter:string;source:VerseRecitation|null}|null>(null);
+    const change=useStudyPreferences(s=>s.change);
     const canContinue=!!onContinue;
     useEffect(()=>{if(!canContinue||!selectedReciter)return;let cancelled=false;void fetchVerseRecitation(word.verseKey,mushafReciter(selectedReciter).quranComId).then(source=>{if(!cancelled)setRecitation({key:word.verseKey,reciter:selectedReciter,source});}).catch(()=>{if(!cancelled)setRecitation({key:word.verseKey,reciter:selectedReciter,source:null});});return()=>{cancelled=true;};},[word.verseKey,selectedReciter,canContinue]);
     const sourceReady=recitation?.key===word.verseKey&&recitation.reciter===selectedReciter;
@@ -46,6 +49,7 @@ export function WordStudyCard({word,font,paper,page,previous,next,onAdjacent,onC
         <p className="iq-card-french">{word.french||'Consulter le sens dans le verset'}</p>
         <div className="iq-word-card-actions"><button disabled={!word.audio} onClick={play} aria-label={status==='playing'||status==='loading'?'Arrêter la prononciation':'Prononcer le mot'}>{status==='playing'?<Pause size={17}/>:<Volume2 size={17}/>} {status==='loading'?'Chargement…':status==='playing'?'Arrêter':status==='error'?'Réessayer':'Prononcer'}</button><button aria-pressed={!!words[word.key]} onClick={()=>{if(!words[word.key]){const [s,a]=word.verseKey.split(':').map(Number);useSRSStore.getState().addCard(s,a);}toggle({key:word.key,verseKey:word.verseKey,text:word.text,page});}}><Bookmark size={16}/>{words[word.key]?'Enregistré':'À revoir'}</button></div>
         {embedded&&<div className="iq-embedded-secondary"><button className="iq-embedded-details" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>Translittération et Tajwid {expanded?'−':'+'}</button><button aria-label="Fermer l’étude de ce mot" onClick={()=>{stop();onClose();}}><X size={16}/></button></div>}
+        <Suspense fallback={null}><WordMorphology key={word.key} word={word}/></Suspense>
         <Suspense fallback={null}><WordCourseLink key={word.key} word={word} onClose={()=>{stop();onClose();}}/></Suspense>
         <Suspense fallback={null}><StoryContextButton verseKey={word.verseKey} onClose={onClose}/></Suspense>
         {onOptions&&<div className="iq-word-secondary"><button onClick={()=>{stop();onOptions();}}>Options du verset…</button></div>}
@@ -55,7 +59,7 @@ export function WordStudyCard({word,font,paper,page,previous,next,onAdjacent,onC
             {word.transliteration&&<p className="iq-transliteration">{word.transliteration}</p>}
             {word.french&&<a href={FRENCH_SOURCE} target="_blank" rel="noreferrer">Français mot à mot · QUL</a>}
             <div className="iq-rule-chips">{word.rules.filter(r=>rules[r]).map(r=><button key={r} aria-pressed={rule===r} onClick={()=>setRule(rule===r?null:r)}>{rules[r]}</button>)}</div>
-            {rule&&<section className="iq-rule-explanation"><strong>{rules[rule]}</strong><p dir="rtl" lang="ar" className="iq-rule-segments">{word.tajweedSegments.map((s,i)=><span key={i} className={s.rule===rule?'iq-segment-active':''}>{s.text}</span>)}</p><p>{lesson?.description||'Le segment marqué par la source est souligné ci-dessus. Écoutez sa réalisation dans le mot et dans le verset.'}</p><small>Repérage : balises Tajwid Quran.com. La palette du livre peut différer.</small></section>}
+            {rule&&<section className="iq-rule-explanation"><strong>{rules[rule]}</strong><button onClick={()=>{change(mode,{colors:true,onlyRule:rule});onClose();}}>Travailler uniquement cette règle</button><p dir="rtl" lang="ar" className="iq-rule-segments">{word.tajweedSegments.map((s,i)=><span key={i} className={s.rule===rule?'iq-segment-active':''}>{s.text}</span>)}</p><p>{lesson?.description||'Le segment marqué par la source est souligné ci-dessus. Écoutez sa réalisation dans le mot et dans le verset.'}</p><small>Repérage : balises Tajwid Quran.com. La palette du livre peut différer.</small></section>}
             <div className="iq-word-card-actions"><button aria-pressed={loop} onClick={()=>setLoop(!loop)}>Boucle {loop?'activée':'désactivée'}</button><button onClick={()=>{stop();onTranslation();}}>Traduction du verset</button></div>
         </div>}
     </aside>;

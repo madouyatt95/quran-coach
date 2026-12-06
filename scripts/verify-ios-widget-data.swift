@@ -27,6 +27,7 @@ import Foundation
         expect(QuranCoachWidgetRoute.path(for: URL(string: "qurancoach://read")!) == "/read?widget=resume", "Reading route")
         expect(QuranCoachWidgetRoute.path(for: URL(string: "qurancoach://adhkar")!) == "/adhkar?widget=moment", "Invocation route")
         expect(QuranCoachWidgetRoute.path(for: URL(string: "qurancoach://hifdh?resume=reviews")!) == "/hifdh?resume=reviews", "Review queue route")
+        expect(QuranCoachWidgetRoute.path(for: URL(string: "qurancoach://hifdh?view=mushaf")!) == "/hifdh", "Memorization Mushaf route")
         expect(QuranCoachWidgetRoute.path(for: URL(string: "qurancoach://hifdh")!) == "/hifdh?widget=resume", "Session route")
         expect(QuranCoachWidgetRoute.path(for: URL(string: "https://read")!) == nil, "Reject another scheme")
         expect(QuranCoachWidgetRoute.path(for: URL(string: "qurancoach://unknown")!) == nil, "Reject unknown route")

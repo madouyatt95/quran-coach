@@ -6,9 +6,11 @@ export interface RecallEvidence {
     issues: Record<string, { key: string; label: string }>;
 }
 export const emptyEvidence = (): RecallEvidence => ({ position: null, heard: new Set(), issues: {} });
-const labels: Record<string, string> = {
+const labels: Partial<Record<Extract<EngineEvent, { type: 'checker' }>['errorClass'], string>> = {
     omitted_word: 'Mot omis', added_word: 'Mot ajouté', wrong_word: 'Mot différent', skipped_passage: 'Passage sauté',
 };
+export const recallIssueLabel = (errorClass: keyof typeof labels) => labels[errorClass];
+
 export function applyEvidence(state: RecallEvidence, event: EngineEvent, surah: number, from: number, to: number, verses: string[][]): RecallEvidence {
     const ref = event.type === 'position' && event.state === 'locked' ? event.observed[0]?.word : event.type === 'checker' ? event.location : null;
     if (!ref || ref.surah !== surah || ref.ayah < from || ref.ayah > to || !verses[ref.ayah - 1]?.[ref.word - 1]) return state;
@@ -19,7 +21,8 @@ export function applyEvidence(state: RecallEvidence, event: EngineEvent, surah: 
     }
     if (event.type !== 'checker') return state;
     const issues = { ...state.issues };
-    if (event.state === 'confirmed' && labels[event.errorClass]) issues[event.id] = { key, label: labels[event.errorClass] };
+    const label = recallIssueLabel(event.errorClass);
+    if (event.state === 'confirmed' && label) issues[event.id] = { key, label };
     else if (issues[event.id]) delete issues[event.id];
     else return state;
     return { ...state, issues };

@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { createHandlerBoundToURL, matchPrecache, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { CacheFirst } from 'workbox-strategies';
+import { CacheFirst, NetworkFirst } from 'workbox-strategies';
 import { createPartialResponse } from 'workbox-range-requests';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
@@ -18,6 +18,14 @@ registerRoute(({ url }) => url.origin === self.location.origin && url.pathname.s
 precacheAndRoute(self.__WB_MANIFEST);
 registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//, /^\/tilawa\//] }));
 
+// Fetch the large reference editions by sourate and keep recently consulted texts offline.
+registerRoute(({url}) => url.origin === self.location.origin && /^\/tafsirs\/safha\/\d+\.(ar|en)\.json$/.test(url.pathname),
+    new NetworkFirst({cacheName:'quran-coach-safha-sources', networkTimeoutSeconds:3, plugins:[
+        new CacheableResponsePlugin({statuses:[200]}), new ExpirationPlugin({maxEntries:24})
+    ]}));
+// Local Tajweed annotations are versioned and kept after the first practice of a chapter.
+registerRoute(({url}) => url.origin === self.location.origin && /^\/data\/quranlab-phonetics-v1\/\d+\.json$/.test(url.pathname),
+    new CacheFirst({cacheName:'quran-coach-quranlab-phonetics-v1', plugins:[new CacheableResponsePlugin({statuses:[200]})]}));
 // Optional packs: only explicitly downloaded files are stored in these caches.
 registerRoute(({url}) => url.origin === self.location.origin && url.pathname.startsWith('/tilawa/v1/'), async ({request}) => (await (await caches.open('quran-coach-tilawa-v1')).match(request)) || fetch(request));
 // The engine verifies and caches model/reference bytes itself. Keep the small reading

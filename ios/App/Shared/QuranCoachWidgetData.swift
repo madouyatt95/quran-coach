@@ -13,7 +13,9 @@ enum QuranCoachWidgetRoute {
         case "read": return "/read?widget=resume"
         case "adhkar": return "/adhkar?widget=moment"
         case "hifdh":
-            let review = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "resume" && $0.value == "reviews" } == true
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if items.contains(where: { $0.name == "view" && $0.value == "mushaf" }) { return "/hifdh" }
+            let review = items.contains { $0.name == "resume" && $0.value == "reviews" }
             return review ? "/hifdh?resume=reviews" : "/hifdh?widget=resume"
         default: return nil
         }

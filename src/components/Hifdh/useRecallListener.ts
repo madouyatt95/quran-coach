@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createTilawa, prepareMicrophone } from '@tilawa/hifdh-v2/web';
+import { prepareMicrophone } from '@tilawa/hifdh-v2/web';
 import type { EngineEvent, Microphone, Tilawa, TilawaSession } from '@tilawa/hifdh-v2';
 import type { PreparedMicrophone } from '@tilawa/hifdh-v2/web';
 import { useAudioPlayerStore } from '../../stores/audioPlayerStore';
 
 import { RecallTake } from './recallTake';
+import type { MemoryLevel } from './memoryEdition';
+import { restoreRecallPositions } from './recallStart';
+import { correctionPolicies, createRecallEngine } from './recallEngine';
+import { recallAnswerEndpoint } from './recallCourse';
+
 
 interface Capture {
     abort: AbortController;
+    recordingOffset?: number;
     engine?: Tilawa;
     session?: TilawaSession;
     prepared?: PreparedMicrophone;
@@ -45,11 +51,15 @@ export function useRecallListener(onEvent: (event: EngineEvent) => void) {
         return () => { document.removeEventListener('visibilitychange', suspend); cancel(); };
     }, [cancel]);
 
-    async function start(surah: number, fromAyah: number, toAyah: number, retain = false) {
+    async function start(surah: number, fromAyah: number, toAyah: number, retain = false, level: MemoryLevel = 'normal',
+        fromWord?: number, append = false, response?: { words: number; onPause: () => void }) {
         if (current.current) return;
         const run: Capture = { abort: new AbortController() };
         current.current = run;
-        take.current = retain ? new RecallTake() : null;
+        const capture = retain ? (append && take.current || new RecallTake()) : null;
+        const offset = capture?.durationMs ?? 0;
+        run.recordingOffset = offset;
+        take.current = capture;
         setStatus('loading');
         setMessage('Ouverture du micro…');
         setError('');
@@ -60,25 +70,22 @@ export function useRecallListener(onEvent: (event: EngineEvent) => void) {
             run.prepared = prepareMicrophone();
             await run.prepared.stream;
             if (current.current !== run) return;
-            const engine = await createTilawa({
-                tier: 'lite', threads: 1, signal: run.abort.signal,
-                assetBase: new URL('/tilawa/v2/', location.href).href,
-                wasmPaths: new URL('/tilawa/v2/runtime/1.24.2/', location.href).href,
-                onProgress: p => {
-                    if (current.current !== run) return;
-                    setMessage(p.stage === 'model' ? 'Modèle vocal · ' + Math.round(p.fraction * 100) + ' %' : 'Préparation de la récitation…');
-                },
+            const engine = await createRecallEngine(surah, fromAyah, toAyah, fromWord, run.abort.signal, p => {
+                if (current.current !== run) return;
+                setMessage(p.stage === 'model' ? 'Modèle vocal · ' + Math.round(p.fraction * 100) + ' %' : 'Préparation de la récitation…');
             });
             if (current.current !== run) { await engine.dispose(); return; }
             run.engine = engine;
-            const session = engine.startMemorization({ surah, fromAyah, toAyah });
+            const session = engine.startMemorization({ surah, fromAyah, toAyah }, correctionPolicies[level]);
             run.session = session;
-            const capture = take.current;
-            if (capture) session.onAudio((samples, ms) => capture.append(samples, ms));
+            if (capture) session.onAudio((samples, ms) => capture.append(samples, offset + ms));
+            if (response) session.onAudio(recallAnswerEndpoint(response.words,()=>{
+                if (current.current===run) response.onPause();
+            }));
             session.subscribe(event => {
                 if (current.current !== run) return;
-                if (event.type === 'checker') capture?.mark(event.id, event.timeMs);
-                handler.current(event);
+                if (event.type === 'checker') capture?.mark(event.id, offset + event.timeMs);
+                handler.current(fromWord !== undefined && fromWord > 1 ? restoreRecallPositions(event, surah, fromAyah, fromWord) : event);
             });
             const mic = await engine.listen(session, { prepared: run.prepared, onError: () => {
                 if (current.current !== run) return;
@@ -104,11 +111,18 @@ export function useRecallListener(onEvent: (event: EngineEvent) => void) {
         setStatus('finishing');
         try { await run.mic.stop(); } // Recevoir les derniers signalements avant le bilan.
         catch { if (current.current === run) setError('Les derniers mots demandent une vérification manuelle.'); }
-        finally { if (current.current === run) cancel(); }
+        finally {
+            if (current.current === run) {
+                current.current = null;
+                run.mic = undefined;
+                await release(run).catch(() => undefined);
+                if (!current.current) { setStatus('idle'); setMessage(''); }
+            }
+        }
     }
     function markHint(key: string) {
-        const session = current.current?.session;
-        if (session) take.current?.mark('hint:' + key, session.now());
+        const run = current.current;
+        if (run?.session) take.current?.mark('hint:' + key, (run.recordingOffset ?? 0) + run.session.now());
     }
     return { start, cancel, finish, status, message, error, take, markHint };
 }

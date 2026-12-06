@@ -1,41 +1,225 @@
+import { RecallRepair } from '../components/Hifdh/RecallRepair';
+import { printedRecallWord, recognitionRange } from '../components/Hifdh/localRecallPage';
+import { RecallBook } from '../components/Hifdh/RecallBook';
+import { RecitationLibrary, saveRecitation } from '../components/Hifdh/RecitationLibrary';
+import { StudyControls } from '../components/Mushaf/InteractiveTajweed/StudyControls';
+import { useStudyPreferences } from '../components/Mushaf/InteractiveTajweed/studyPreferences';
+import { MemorySheet } from '../components/Hifdh/MemorySheet';
+import { MemoryAppearance } from '../components/Hifdh/MemoryAppearance';
+import { MemoryTajwid, MemoryTajwidRules } from '../components/Hifdh/MemoryTajwid';
+import { MemoryPlayerSettings } from '../components/Hifdh/MemoryPlayerSettings';
+import { MemoryInlinePlayer } from '../components/Hifdh/MemoryInlinePlayer';
+import { useMemoryAudio } from '../components/Hifdh/useMemoryAudio';
+import { useMemoryPlayerPreferences, type MemoryPlayerPreferences } from '../components/Hifdh/memoryPlayerPreferences';
+import {
+    coachFindingLabel,
+    PronunciationPractice,
+    TajwidCoachSettings,
+    usePronunciationControls,
+    type CoachExample,
+} from '../components/Hifdh/PronunciationPractice';
+import { useQuranLabPractice } from '../components/Hifdh/useQuranLabPractice';
+import type { PracticeFinding } from '../components/Hifdh/pronunciationFeedback';
+import { type TajwidCoachOptions } from '../components/Hifdh/pronunciationTiming';
+import { MemoryPassage } from '../components/Hifdh/MemoryPassage';
+import { useMemoryEdition, levels, readMemoryPlace, keepMemoryPlace } from '../components/Hifdh/memoryEdition';
+import { PAGE_MANIFEST, pageForVerse, quranWordAudioUrl } from '../lib/interactiveMushaf/model';
+import { getJuzForPage } from '../data/juzData';
+import { hizbAt } from '../components/Hifdh/memoryHizb';
+import { readHifdhSession } from '../lib/hifdhSession';
+import { profileStorage } from '../lib/profileStorage';
+import { useReaderNotesStore } from '../stores/readerNotesStore';
+import { useReadingBookmarkStore } from '../stores/readingBookmarkStore';
+import { usePupitreLayout } from '../components/Pupitre/usePupitreLayout';
+import { PupitrePreferences } from '../components/Pupitre/PupitrePreferences';
+import type { MushafWord } from '../lib/interactiveMushaf/model';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, Eye, Lightbulb, Mic, RotateCcw, Square } from 'lucide-react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+    ArrowLeft,
+    ChevronLeft,
+    ChevronRight,
+    BookOpen,
+    Bookmark,
+    Headphones,
+    Lightbulb,
+    Mic,
+    RotateCcw,
+    Square,
+    MoreHorizontal,
+    Search,
+    SlidersHorizontal,
+    Palette,
+    PanelsTopLeft,
+    Sparkles,
+    Timer,
+    ListMusic,
+    StickyNote,
+    Languages,
+} from 'lucide-react';
 import { Pupitre, PupitreBottom, PupitreTop } from '../components/Pupitre/Pupitre';
 import { useRecallListener } from '../components/Hifdh/useRecallListener';
 import { applyEvidence, emptyEvidence } from '../components/Hifdh/recallEvidence';
+import { nextRecallPrompt, reachedRecallEnd } from '../components/Hifdh/recallCourse';
+import { estimateCoachSpeech, speechForClip } from '../components/Hifdh/coachSpeech';
 import { useHifdhJourneyStore } from '../stores/hifdhJourneyStore';
 import { useSRSStore } from '../stores/srsStore';
 import chapters from '../lib/interactiveMushaf/chapters.json';
-import { excerpt, playClip, type RecallClip } from '../components/Hifdh/recallPlayback';
-import { getAudioUrl } from '../lib/quranApi';
-import { useAudioPlayerStore } from '../stores/audioPlayerStore';
+import { excerpt, mushafWordCount, type RecallClip } from '../components/Hifdh/recallPlayback';
+import { fetchSurahTranslation, fetchSurahTransliteration, getAudioUrl, mushafReciter } from '../lib/quranApi';
+import { formatNum, useMemoryLang, type MemoryLang } from '../components/Hifdh/memorizationI18n';
+import { RecitationModeMenu, type RecitationModeId } from '../components/Hifdh/RecitationModeMenu';
+import { TeacherIntroSheet } from '../components/Hifdh/TeacherIntroSheet';
+import { ActiveRecitationBar } from '../components/Hifdh/ActiveRecitationBar';
+import { CoachCorrectionSheet, type CorrectionTurnPhase } from '../components/Hifdh/CoachCorrectionSheet';
+import { CoachSummarySheet } from '../components/Hifdh/CoachSummarySheet';
+import { useCoachSessionStats, type CoachMistake } from '../components/Hifdh/useCoachSessionStats';
 import './HifdhRecallPage.css';
+import './MemoryReader.css';
 
 function bounded(value: string | null, fallback: number, max: number) {
     const n = Number(value);
     return Number.isInteger(n) && n >= 1 && n <= max ? n : fallback;
 }
+
 export default function HifdhRecallPage() {
-    const [params, setParams] = useSearchParams();
-    const chapter = chapters[bounded(params.get('surah'), 1, 114) - 1];
-    const from = bounded(params.get('ayah'), 1, chapter.count);
-    const to = Math.max(from, bounded(params.get('end'), Math.min(from + 4, chapter.count), chapter.count));
-    return <Recall key={chapter.id + ':' + from + ':' + to} chapter={chapter} from={from} to={to} bridge={params.get('exercise') === 'liaison'}
-        select={(s, a, end) => setParams({ surah: String(s), ayah: String(a), end: String(end) }, { replace: true })}/>;
+    const [params] = useSearchParams();
+    const navigate = useNavigate();
+    const [legacy] = useState(() => readHifdhSession(profileStorage));
+    const [recent] = useState(readMemoryPlace);
+    const saved = params.get('resume') === 'session' ? legacy || recent : recent || legacy;
+    const state = useLocation().state as { surah?: number; ayah?: number } | null;
+    const requested = params.get('surah') ?? (state?.surah ? String(state.surah) : null);
+    const chapter = chapters[bounded(requested, saved?.surah || 97, 114) - 1];
+    const from = bounded(params.get('ayah') ?? (state?.ayah ? String(state.ayah) : null), (!requested && saved?.ayah) || 1, chapter.count);
+    const to = Math.max(from, bounded(params.get('end'), Math.min((!requested && saved?.end) || chapter.count, chapter.count), chapter.count));
+    const initialWord = bounded(params.get('word'), 1, mushafWordCount(chapter.id, from));
+    return (
+        <Recall
+            key={chapter.id + ':' + from + ':' + to + ':' + initialWord}
+            chapter={chapter}
+            from={from}
+            to={to}
+            initialMode={params.get('mode') || 'memory'}
+            initialWord={initialWord}
+            showReviews={params.get('resume') === 'reviews'}
+            bridge={params.get('exercise') === 'liaison'}
+            select={(s, a, end, mode, word) =>
+                navigate(
+                    '/hifdh?' +
+                        new URLSearchParams({
+                            surah: String(s),
+                            ayah: String(a),
+                            end: String(end),
+                            mode,
+                            ...(word && { word: String(word) }),
+                            ...(params.has('step') ? { step: params.get('step')! } : {}),
+                        }),
+                    { replace: true },
+                )
+            }
+        />
+    );
 }
 
-function Recall({ chapter, from, to, bridge, select }: {
-    chapter: typeof chapters[number]; from: number; to: number; bridge: boolean; select: (s: number, a: number, end: number) => void;
+type Panel =
+    | 'menu'
+    | 'settings'
+    | 'coach'
+    | 'library'
+    | 'appearance'
+    | 'passage'
+    | 'layout'
+    | 'saved'
+    | 'focus'
+    | 'review'
+    | 'player'
+    | 'text'
+    | 'tajwid'
+    | 'tajwid-rules'
+    | 'revisions';
+
+type Prompt = { kind: 'duo' | 'link'; model: number; target: number; stage: 'playing' | 'waiting' | 'recording' | 'review' };
+type ActiveQlMode = null | 'teacher' | 'track' | 'hifdh';
+
+const STRICT_TAJWID_DEFAULTS: TajwidCoachOptions = { madd: true, qalqalah: true };
+
+function Recall({
+    chapter,
+    from,
+    to,
+    bridge,
+    select,
+    initialMode,
+    initialWord,
+    showReviews,
+}: {
+    chapter: (typeof chapters)[number];
+    from: number;
+    to: number;
+    initialMode: string;
+    initialWord: number;
+    bridge: boolean;
+    showReviews: boolean;
+    select: (s: number, a: number, end: number, mode: string, word?: number) => void;
 }) {
+    const { lang, setLang, dir, copy } = useMemoryLang();
+    const profile = useStudyPreferences(s => s.memorisation);
+    const opensCoach = ['coach', 'pronunciation', 'combined', 'teacher'].includes(initialMode);
+
+    const [mode, setMode] = useState(initialMode === 'record' || opensCoach ? 'memory' : initialMode);
+    const [qlMode, setQlMode] = useState<ActiveQlMode>(opensCoach ? 'teacher' : null);
+    const [modeMenuOpen, setModeMenuOpen] = useState(false);
+    const [showTeacherIntro, setShowTeacherIntro] = useState(opensCoach);
+    const autoStartTeacherRef = useRef(false);
+
+    const [panel, setPanel] = useState<null | Panel>(initialMode === 'record' ? 'library' : showReviews ? 'revisions' : null);
+    const [showColors, setShowColors] = useState(false);
+    const edition = useMemoryEdition(s => s.options);
+    const changeEdition = useMemoryEdition(s => s.change);
+    const tajwidRules = edition.coachTajwid ?? STRICT_TAJWID_DEFAULTS;
+    const updateTajwidRules = (patch: Partial<TajwidCoachOptions>) => changeEdition({ coachTajwid: { ...tajwidRules, ...patch } });
+    const rememberEdition = useMemoryEdition(s => s.setRemember);
+    useEffect(() => {
+        rememberEdition(profile.remember);
+    }, [profile.remember, rememberEdition]);
+
+    const [spread, setSpread] = useState(false);
+    const [now, tick] = useState(() => Date.now());
+    const focusEnd = useMemoryEdition(s => s.focusDeadline);
+    const setFocusEnd = useMemoryEdition(s => s.setFocusDeadline);
+    const marks = useReadingBookmarkStore(s => s.bookmarks);
+    const verseNotes = useReaderNotesStore(s => s.notes);
+    const layout = usePupitreLayout(true, 'memorization');
+    useEffect(() => {
+        if (!focusEnd) return;
+        const t = setInterval(() => tick(Date.now()), 1000);
+        return () => clearInterval(t);
+    }, [focusEnd]);
+    useEffect(() => {
+        if (focusEnd && now >= focusEnd) setFocusEnd(0);
+    }, [focusEnd, now, setFocusEnd]);
+
+    const [savedTake, setSavedTake] = useState('');
+    const saveId = useRef(crypto.randomUUID());
+    const [repair, setRepair] = useState<string | null>(null);
+    const startOfTake = useRef(from);
+    const endOfTake = useRef(to);
+    const firstWordOfTake = useRef(1);
     const [verses, setVerses] = useState<string[][]>([]);
     const [loadError, setLoadError] = useState(false);
     const [retry, setRetry] = useState(0);
-    const [selected, setSelected] = useState(chapter.id);
-    const [first, setFirst] = useState(from);
-    const [last, setLast] = useState(to);
     const [phase, setPhase] = useState<'ready' | 'recite' | 'review'>('ready');
     const [ayah, setAyah] = useState(from);
+    const [recitationStart, setRecitationStart] = useState({ ayah: from, word: initialWord });
+    const [findingIndex, setFindingIndex] = useState(0);
+    const [prompt, setPrompt] = useState<Prompt | null>(null);
+    const promptRequest = useRef(0);
+    const [reachedEnd, setReachedEnd] = useState(false);
+    const confirmedEnd = useRef(false);
+    const [answered, setAnswered] = useState(false);
+    const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<number>>(new Set());
+    useEffect(() => keepMemoryPlace(chapter.id, ayah, to), [chapter.id, ayah, to]);
     const [follow, setFollow] = useState(true);
     const [hints, setHints] = useState<Set<string>>(new Set());
     const [evidence, setEvidence] = useState(emptyEvidence);
@@ -45,95 +229,300 @@ function Recall({ chapter, from, to, bridge, select }: {
     const [attempt, setAttempt] = useState(0);
     const [retain, setRetain] = useState(false);
     const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
-    const [audioStatus, setAudioStatus] = useState('');
-    const playback = useRef<AbortController | null>(null);
-    const audio = useRef<HTMLAudioElement>(null);
-    function stopExcerpts() {
-        playback.current?.abort();
-        playback.current = null;
-        setAudioStatus('');
-    }
+    const [qlHeardWords, setQlHeardWords] = useState<Set<string>>(new Set());
+
+    const sessionStats = useCoachSessionStats();
+    const narration = useMemoryAudio(setAyah);
+    const audioStatus = narration.label;
+    const stopExcerpts = narration.stop;
+    const listen = narration.listen;
+    const preferences = useMemoryPlayerPreferences(state => state.options);
+    const savePlayerPreferences = useMemoryPlayerPreferences(state => state.update);
+    const getDueCards = useSRSStore(state => state.getDueCards);
+    const dueCards = panel === 'revisions' ? getDueCards() : [];
+
+    const [phonetics, setPhonetics] = useState<{ surah: number; values: Map<number, string> } | null>(null);
+    const [translations, setTranslations] = useState<{ surah: number; values: Map<number, string> } | null>(null);
+    const captionSurah = narration.verseKey ? Number(narration.verseKey.split(':')[0]) : chapter.id;
     useEffect(() => {
-        const suspend = () => { if (document.hidden) stopExcerpts(); };
-        document.addEventListener('visibilitychange', suspend);
-        return () => { document.removeEventListener('visibilitychange', suspend); playback.current?.abort(); };
-    }, []);
-    async function listen(load: () => Promise<RecallClip[]>, after = '') {
-        stopExcerpts();
-        const run = new AbortController();
-        playback.current = run;
-        const player = useAudioPlayerStore.getState();
-        if (player.isPlaying) player.togglePlay();
-        setAudioStatus('Préparation de l’extrait…');
-        try {
-            const clips = await load();
-            for (const clip of clips) {
-                if (run.signal.aborted || !audio.current) return;
-                setAudioStatus(clip.label);
-                await playClip(audio.current, clip, run.signal);
-            }
-            if (!run.signal.aborted) setAudioStatus(after);
-        } catch (e) {
-            if (!run.signal.aborted) setAudioStatus(e instanceof Error ? e.message : 'Extrait indisponible.');
-        } finally { if (playback.current === run) playback.current = null; }
-    }
+        if (!preferences.phonetics) return;
+        let active = true;
+        void fetchSurahTransliteration(captionSurah)
+            .catch(() => new Map<number, string>())
+            .then(values => {
+                if (active) setPhonetics({ surah: captionSurah, values });
+            });
+        return () => {
+            active = false;
+        };
+    }, [captionSurah, preferences.phonetics]);
+    useEffect(() => {
+        if (!preferences.translation) return;
+        let active = true;
+        void fetchSurahTranslation(captionSurah, lang === 'en' ? 'en' : 'fr')
+            .catch(() => new Map<number, string>())
+            .then(values => {
+                if (active) setTranslations({ surah: captionSurah, values });
+            });
+        return () => {
+            active = false;
+        };
+    }, [captionSurah, preferences.translation, lang]);
+
     function liaison(a: number) {
-        const n = verses[a - 1].length, m = verses[a].length;
-        void listen(() => Promise.all([
-            excerpt(chapter.id, a, n, Math.max(1, n - 2), n),
-            excerpt(chapter.id, a + 1, m, 1, Math.min(3, m)),
-        ]), 'À votre tour de réciter la liaison.');
+        const n = verses[a - 1].length;
+        const m = verses[a].length;
+        void listen(
+            () =>
+                Promise.all([
+                    excerpt(chapter.id, a, n, Math.max(1, n - 2), n, mushafReciter(edition.reciter).quranComId),
+                    excerpt(chapter.id, a + 1, m, 1, Math.min(3, m), mushafReciter(edition.reciter).quranComId),
+                ]),
+            'À votre tour de réciter la liaison.',
+        );
     }
-    async function compare(key: string, marker: string) {
+
+    async function compare(key: string, marker: string, voiceOnly = false) {
         const blob = voice.take.current?.clip(marker);
         if (!blob) return;
-        const [a, word] = key.split(':').map(Number), count = verses[a - 1].length;
+        const [a, word] = key.split(':').map(Number);
+        const count = verses[a - 1].length;
         const url = URL.createObjectURL(blob);
         try {
             await listen(async () => [
-                { url, from: 0, label: 'Ma voix · autour du signalement' },
-                await excerpt(chapter.id, a, count, Math.max(1, word - 1), Math.min(count, word + 1)),
+                { url, from: 0, label: 'Ma voix' },
+                ...(voiceOnly
+                    ? []
+                    : [await excerpt(chapter.id, a, count, Math.max(1, word - 1), Math.min(count, word + 1), mushafReciter(edition.reciter).quranComId)]),
             ]);
-        } finally { URL.revokeObjectURL(url); }
+        } finally {
+            URL.revokeObjectURL(url);
+        }
     }
+
     const settling = useRef(false);
     const alive = useRef(true);
-    useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+    useEffect(() => {
+        alive.current = true;
+        return () => {
+            alive.current = false;
+        };
+    }, []);
+
     useEffect(() => {
         const abort = new AbortController();
         setLoadError(false);
-        fetch('/tilawa/v2/reference/surah-' + chapter.id + '.json', { signal: abort.signal }).then(async r => {
-            if (!r.ok) throw Error();
-            const words = await r.json();
-            if (!Array.isArray(words) || words.length !== chapter.count || !words.every(row => Array.isArray(row) && row.length && row.every(w => typeof w === 'string'))) throw Error();
-            if (!abort.signal.aborted) setVerses(words);
-        }).catch(() => { if (!abort.signal.aborted) setLoadError(true); });
+        fetch('/tilawa/v2/reference/surah-' + chapter.id + '.json', { signal: abort.signal })
+            .then(async r => {
+                if (!r.ok) throw Error();
+                const words = await r.json();
+                if (!Array.isArray(words) || words.length !== chapter.count || !words.every(row => Array.isArray(row) && row.length && row.every(w => typeof w === 'string')))
+                    throw Error();
+                if (!abort.signal.aborted) setVerses(words);
+            })
+            .catch(() => {
+                if (!abort.signal.aborted) setLoadError(true);
+            });
         return () => abort.abort();
     }, [chapter, retry]);
+
     const voice = useRecallListener(event => {
         setEvidence(prev => applyEvidence(prev, event, chapter.id, from, to, verses));
         const loc = event.type === 'position' && event.state === 'locked' && event.observed[0]?.word;
-        if (loc && loc.surah === chapter.id && loc.ayah >= from && loc.ayah <= to && verses[loc.ayah - 1]?.[loc.word - 1]) setAyah(loc.ayah);
+        if (loc && loc.surah === chapter.id && loc.ayah >= from && loc.ayah <= to && verses[loc.ayah - 1]?.[loc.word - 1]) {
+            setAyah(loc.ayah);
+            sessionStats.recordWordProgress(chapter.id, loc.ayah, loc.word);
+        }
+        const end = endOfTake.current;
+        if (reachedRecallEnd(event, chapter.id, end, verses[end - 1]?.length ?? 0)) {
+            confirmedEnd.current = true;
+            setReachedEnd(true);
+        }
     });
+
     const running = voice.status !== 'idle';
+    const pronunciation = qlMode !== null;
+    const isTeacherMode = qlMode === 'teacher';
+    const isTrackOnly = qlMode === 'track' || qlMode === 'hifdh';
     const words = verses[ayah - 1] || [];
+    const printedCount = mushafWordCount(chapter.id, ayah);
+    const passageEnd = pronunciation ? chapter.count : to;
+
+    const pronunciationPractice = useQuranLabPractice({
+        surah: chapter.id,
+        ayah,
+        words,
+        printedWordCount: printedCount,
+        preset: isTeacherMode ? 'strict' : 'strict',
+        trackOnly: isTrackOnly,
+        timingRules: isTeacherMode ? tajwidRules : undefined,
+        passage: pronunciation
+            ? {
+                  end: passageEnd,
+                  verseWords: verse => verses[verse - 1] ?? [],
+                  onVerse: (verse, resetCursor) => {
+                      if (resetCursor) setEvidence(previous => ({ ...previous, position: null }));
+                      setFindingIndex(0);
+                      setAyah(verse);
+                  },
+              }
+            : undefined,
+        omissions: isTeacherMode ? 'strict' : undefined,
+    });
+
+    const pronunciationBusy = pronunciation && ['opening', 'listening', 'analyzing'].includes(pronunciationPractice.status);
+    const startWord = recitationStart.ayah === ayah ? recitationStart.word : 1;
+    const awaitingStart = pronunciation && ['idle', 'preparing', 'ready'].includes(pronunciationPractice.status);
+    const partialFirstVerse = firstWordOfTake.current > 1 && startOfTake.current === ayah;
+    const finding = isTeacherMode ? pronunciationPractice.correction?.finding ?? pronunciationPractice.findings[findingIndex] : undefined;
+
+    const pronunciationControls = usePronunciationControls({
+        practice: pronunciationPractice,
+        enabled: isTeacherMode,
+        finding,
+        startWord,
+        playModel: listenPronunciation,
+        stopModel: stopExcerpts,
+        primeModel: narration.prime,
+        onWord: setFindingIndex,
+    });
+
+    const voicePosition = finding?.word ?? pronunciationPractice.word;
+    const hiddenExam = (phase === 'recite' && mode === 'oral') || (mode === 'link' && (prompt?.stage === 'waiting' || prompt?.stage === 'recording'));
     const keyAt = (word: number) => ayah + ':' + word;
     const cursor = evidence.position?.ayah === ayah ? evidence.position.word : 0;
-    const next = words.findIndex((_, i) => i >= cursor && !hints.has(keyAt(i + 1)) && !evidence.heard.has(keyAt(i + 1)));
-    const issues = Object.entries(evidence.issues).filter(([id]) => !dismissed.has(id));
+    const next = words.findIndex((_, i) => i >= cursor && !hints.has(keyAt(i + 1)) && !evidence.heard.has(keyAt(i + 1)) && !qlHeardWords.has(keyAt(i + 1)));
+    const issues =
+        mode === 'follow' || edition.level === 'off'
+            ? []
+            : Object.entries(evidence.issues).filter(([id]) => !dismissed.has(id) && profile.alerts.includes(evidence.issues[id].label));
+
+    const [firstFindingToken, lastFindingToken] = pronunciationPractice.matchesPrint
+        ? recognitionRange(chapter.id + ':' + ayah, voicePosition)
+        : [voicePosition, voicePosition];
+    const printedVoicePosition = pronunciationPractice.matchesPrint ? voicePosition : printedRecallWord(chapter.id + ':' + ayah, voicePosition);
+    const livePosition =
+        pronunciation && !finding && pronunciationPractice.status === 'listening' && pronunciationPractice.matchedWord
+            ? { ayah, word: printedVoicePosition }
+            : null;
+    const visibleAyah = livePosition?.ayah ?? ayah;
+    const captionAyah = narration.verseKey ? Number(narration.verseKey.split(':')[1]) : visibleAyah;
+    const captionRef = captionSurah + ':' + captionAyah;
+    const captionIndex = chapters[captionSurah - 1].offset + captionAyah;
+
+    // Auto-start recitation right after model prepares in Teacher / Track / Hifdh modes
+    const beginRef = useRef(() => {});
+    beginRef.current = () => {
+        if (!pronunciation || !words.length) return;
+        setShowTeacherIntro(false);
+        if (!sessionStats.hasActiveSession() && qlMode) {
+            sessionStats.beginSession(qlMode, chapter.id, ayah);
+        }
+        pronunciationControls.begin();
+    };
+
+    useEffect(() => {
+        if (!autoStartTeacherRef.current) return;
+        if (pronunciationPractice.status === 'ready' && words.length > 0) {
+            autoStartTeacherRef.current = false;
+            beginRef.current();
+        } else if (pronunciationPractice.status === 'error') {
+            autoStartTeacherRef.current = false;
+        }
+    }, [pronunciationPractice.status, words.length]);
+
+    const {
+        recordWordProgress,
+        recordMistake,
+        markWordCorrected,
+        finalizeSession,
+        hasActiveSession,
+    } = sessionStats;
+
+    // Track read words & reveal masked words in Hifdh mode when QuranLab advances
+    useEffect(() => {
+        if (!pronunciation || !livePosition) return;
+        recordWordProgress(chapter.id, livePosition.ayah, livePosition.word, startWord);
+        if (qlMode === 'hifdh') {
+            setQlHeardWords(prev => {
+                const nextSet = new Set(prev);
+                let changed = false;
+                for (let w = 1; w <= livePosition.word; w++) {
+                    const [lo, hi] = recognitionRange(chapter.id + ':' + livePosition.ayah, w);
+                    for (let t = lo; t <= hi; t++) {
+                        const k = livePosition.ayah + ':' + t;
+                        if (!nextSet.has(k)) {
+                            nextSet.add(k);
+                            changed = true;
+                        }
+                    }
+                }
+                return changed ? nextSet : prev;
+            });
+        }
+    }, [pronunciation, livePosition?.ayah, livePosition?.word, chapter.id, qlMode, startWord, recordWordProgress]);
+
+    // Record mistakes when strict correction triggers
+    useEffect(() => {
+        const activeFinding = pronunciationPractice.correction?.finding;
+        if (!isTeacherMode || !activeFinding) return;
+        const [firstTok, lastTok] = pronunciationPractice.matchesPrint
+            ? recognitionRange(chapter.id + ':' + ayah, activeFinding.word)
+            : [activeFinding.word, activeFinding.word];
+        const wordText = words.slice(Math.max(0, firstTok - 1), lastTok).join(' ') || words[activeFinding.word - 1] || '';
+        const printedPos = pronunciationPractice.matchesPrint
+            ? activeFinding.word
+            : printedRecallWord(chapter.id + ':' + ayah, activeFinding.word);
+        recordMistake(chapter.id, ayah, printedPos, wordText, activeFinding);
+    }, [isTeacherMode, pronunciationPractice.correction?.finding, pronunciationPractice.matchesPrint, chapter.id, ayah, words, recordMistake]);
+
+    // Mark word as corrected when user succeeds in repeating it
+    useEffect(() => {
+        const accepted = pronunciationPractice.acceptedWord;
+        if (!isTeacherMode || !accepted) return;
+        const printedPos = pronunciationPractice.matchesPrint
+            ? accepted.word
+            : printedRecallWord(chapter.id + ':' + accepted.verse, accepted.word);
+        markWordCorrected(chapter.id, accepted.verse, printedPos);
+    }, [isTeacherMode, pronunciationPractice.acceptedWord, pronunciationPractice.matchesPrint, chapter.id, markWordCorrected]);
+
+    // Auto-show summary when full passage completes in QuranLab mode
+    useEffect(() => {
+        if (!pronunciation || !pronunciationPractice.passageComplete) return;
+        if (hasActiveSession()) {
+            finalizeSession();
+        }
+        setQlMode(null);
+        setShowTeacherIntro(false);
+    }, [pronunciation, pronunciationPractice.passageComplete, hasActiveSession, finalizeSession]);
+
     const notes = new Map<string, Set<string>>();
     function mark(key: string, label: string) {
         const values = notes.get(key) || new Set();
-        values.add(label); notes.set(key, values);
+        values.add(label);
+        notes.set(key, values);
     }
     hints.forEach(key => mark(key, 'Indice demandé'));
     issues.forEach(([, issue]) => mark(issue.key, issue.label));
-    const affected = [...new Set([...notes.keys()].map(k => Number(k.split(':')[0])))].sort((a, b) => a - b);
+    const affected = [...new Set([...unconfirmed, ...[...notes.keys()].map(k => Number(k.split(':')[0]))])].sort((a, b) => a - b);
+
     function reset(start: number) {
-        stopExcerpts(); voice.take.current = null; setConfirmed(new Set());
-        setEvidence(emptyEvidence()); setHints(new Set()); setDismissed(new Set());
-        setAyah(start); setRated(new Set()); setScheduled(false); setAttempt(n => n + 1); setPhase('recite');
+        stopExcerpts();
+        setRepair(null);
+        voice.take.current = null;
+        setConfirmed(new Set());
+        setEvidence(emptyEvidence());
+        setHints(new Set());
+        setQlHeardWords(new Set());
+        setDismissed(new Set());
+        setUnconfirmed(new Set());
+        setAyah(start);
+        setRated(new Set());
+        setScheduled(false);
+        setAttempt(n => n + 1);
+        setPhase('recite');
     }
+
     async function finish() {
         if (settling.current) return;
         settling.current = true;
@@ -142,96 +531,1481 @@ function Recall({ chapter, from, to, bridge, select }: {
         if (alive.current) setPhase('review');
         settling.current = false;
     }
+
     function schedule() {
         if (scheduled) return;
         for (const a of affected) {
-            const observations = [...notes].filter(([key]) => Number(key.split(':')[0]) === a).map(([key, labels]) => ({ word: Number(key.split(':')[1]), labels: [...labels] }));
-            useHifdhJourneyStore.getState().record({ surah: chapter.id, ayah: a, kind: 'recall', scope: 'verse', outcome: 'review', hints: observations.filter(o => o.labels.includes('Indice demandé')).length, observations });
+            const observations = [...notes]
+                .filter(([key]) => Number(key.split(':')[0]) === a)
+                .map(([key, labels]) => ({ word: Number(key.split(':')[1]), labels: [...labels] }));
+            useHifdhJourneyStore.getState().record({
+                surah: chapter.id,
+                ayah: a,
+                kind: 'recall',
+                scope: 'verse',
+                outcome: 'review',
+                hints: observations.filter(o => o.labels.includes('Indice demandé')).length,
+                observations,
+            });
             useSRSStore.getState().addCard(chapter.id, a);
             useSRSStore.getState().reviewCard(chapter.id + ':' + a, 2);
         }
         setScheduled(true);
     }
+
     function confirmRecall() {
-        if (rated.has(ayah) || affected.includes(ayah)) return;
+        if (partialFirstVerse || rated.has(ayah) || affected.includes(ayah)) return;
         useHifdhJourneyStore.getState().record({ surah: chapter.id, ayah, kind: 'recall', scope: 'verse', outcome: 'independent', hints: 0 });
         const srs = useSRSStore.getState();
         srs.addCard(chapter.id, ayah);
         srs.reviewCard(chapter.id + ':' + ayah, 4);
         setRated(previous => new Set([...previous, ayah]));
     }
-    const lastSelectable = chapters[selected - 1].count;
-    return <main className="recall-page">
-        <Link className="recall-back" to="/hifdh"><ArrowLeft size={17}/> Mémorisation</Link>
-        <h1>Réciter de mémoire</h1>
-        <audio ref={audio} preload="metadata"/>
-        {phase === 'ready' && <form className="recall-selector" onSubmit={e => { e.preventDefault(); select(selected, first, last); }}>
-            <label>Sourate<select value={selected} onChange={e => { const s = Number(e.target.value); setSelected(s); setFirst(1); setLast(Math.min(5, chapters[s - 1].count)); }}>{chapters.map(c => <option key={c.id} value={c.id}>{c.id} · {c.latin}</option>)}</select></label>
-            <label>Du verset<input type="number" min={1} max={lastSelectable} required value={first || ''} onChange={e => { const n = Number(e.target.value); setFirst(n); setLast(v => Math.max(n, v)); }}/></label>
-            <label>Au verset<input type="number" min={first || 1} max={lastSelectable} required value={last || ''} onChange={e => setLast(Number(e.target.value))}/></label>
-            {(selected !== chapter.id || first !== from || last !== to) && <button className="recall-action">Appliquer le passage</button>}
-        </form>}
-        <Pupitre activity="memorization" title="Réciter de mémoire" documentKey={'hifdh-recall:' + chapter.id + ':' + attempt}>
-            <PupitreTop><section className="recall-sheet" aria-label="Passage à réciter">
-                <header><span>{chapter.latin}</span><span>{ayah} / {to}</span></header>
-                <h2 dir="rtl" lang="ar">{chapter.name}</h2>
-                {loadError ? <p role="alert">Passage indisponible. <button onClick={() => setRetry(n => n + 1)}>Réessayer</button></p> : !words.length ? <p role="status">Chargement du passage…</p> :
-                <div className="recall-words" dir="rtl" lang="ar">{words.map((word, i) => {
-                    const key = keyAt(i + 1), peeked = hints.has(key);
-                    return phase === 'review' || peeked || (follow && evidence.heard.has(key))
-                        ? <span key={key} className={peeked ? 'is-hint' : undefined}>{word}</span>
-                        : <span key={key} aria-label={'Mot masqué ' + (i + 1)} lang="fr" className="recall-mask"/>;
-                })}</div>}
-                <footer><button aria-label="Verset précédent" disabled={running || ayah <= from} onClick={() => { stopExcerpts(); setAyah(a => a - 1); }}><ChevronLeft/></button>
-                <span>Verset {chapter.id}:{ayah}</span><button aria-label="Verset suivant" disabled={running || ayah >= to} onClick={() => { stopExcerpts(); setAyah(a => a + 1); }}><ChevronRight/></button></footer>
-            </section></PupitreTop>
-            <PupitreBottom aria-label="Commandes de récitation">
-                {audioStatus && <div className="recall-clip-status"><span role="status">{audioStatus}</span>{playback.current && <button onClick={stopExcerpts}>Arrêter l’extrait</button>}</div>}
-                {phase === 'ready' && bridge && to > from && verses.length > 0 && <section className="recall-console">
-                    <p lang="ar" dir="rtl">{verses[from - 1].slice(-3).join(' ')} ۞ {verses[from].slice(0,3).join(' ')}</p>
-                    <button className="recall-action" onClick={() => liaison(from)}>Écouter la liaison {from} → {from + 1}</button>
-                </section>}
-                {phase !== 'review' && <section className="recall-console">
-                    <label className="recall-toggle"><input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)}/> Révéler les mots reconnus</label>
-                    {!running && <label className="recall-toggle"><input type="checkbox" checked={retain} onChange={e => { setRetain(e.target.checked); if (!e.target.checked) voice.take.current = null; }}/> Garder ma voix pour ce bilan (sur cet appareil, 20 min maximum)</label>}
-                    {voice.message && <p role="status">{voice.message}</p>}
-                    {voice.error && <p role="alert">{voice.error}</p>}
-                    <button className="recall-action" disabled={!words.length || voice.status === 'finishing' || (phase === 'ready' && (selected !== chapter.id || first !== from || last !== to))} onClick={() => {
-                        if (voice.status === 'loading') { voice.cancel(); return; }
-                        if (voice.status === 'listening') { void finish(); return; }
-                        stopExcerpts(); setEvidence(emptyEvidence()); setConfirmed(new Set()); setDismissed(new Set()); setPhase('recite'); void voice.start(chapter.id, ayah, to, retain);
-                    }}>{running ? <Square size={17}/> : <Mic size={18}/>} {voice.status === 'loading' ? 'Annuler la préparation' : voice.status === 'finishing' ? 'Préparation du bilan…' : running ? 'Terminer ma récitation' : 'Réciter avec le micro'}</button>
-                    {phase === 'ready' && <><button disabled={!words.length || selected !== chapter.id || first !== from || last !== to} onClick={() => setPhase('recite')}>M’entraîner sans micro</button><small>Tilawa Lite · premier chargement d’environ 46 Mo. La voix est traitée sur cet appareil.</small></>}
-                    {phase === 'recite' && <div className="recall-tools"><button disabled={next < 0} onClick={() => { const key = keyAt(next + 1); voice.markHint(key); setHints(old => new Set([...old, key])); }}><Lightbulb size={17}/> Mot suivant</button>
-                    <button disabled={voice.status === 'loading' || voice.status === 'finishing'} onClick={async () => {
-                        if (running) await voice.finish();
-                        if (alive.current) void listen(async () => [{ url: getAudioUrl('ar.alafasy', chapter.offset + ayah), from: 0, label: 'Récitateur · ' + chapter.id + ':' + ayah }]);
-                    }}>Réécouter le verset</button>
-                    {!running && <button onClick={() => void finish()}><Eye size={17}/> Voir mon bilan</button>}</div>}
-                    {phase === 'recite' && issues.length > 0 && <p role="status">{issues.length} signalement{issues.length > 1 ? 's' : ''} à vérifier au bilan.</p>}
-                </section>}
-                {phase === 'review' && <section className="recall-console"><h2>Mon bilan</h2>
-                    <p>{hints.size} {hints.size > 1 ? 'mots dévoilés' : 'mot dévoilé'} · {issues.length} {issues.length > 1 ? 'signalements' : 'signalement'} à vérifier</p>
-                    {!notes.size && <p>{evidence.heard.size ? 'Aucun passage signalé pendant le suivi.' : 'Séance sans résultat vocal. Comparez votre rappel avec le texte.'}</p>}
-                    {affected.map(a => <div key={a} className="recall-review"><strong>{chapter.latin} · {a}</strong>
-                        {[...notes].filter(([key]) => Number(key.split(':')[0]) === a).map(([key, labels]) => {
-                            const marker = [...issues.filter(([, issue]) => issue.key === key).map(([id]) => id), 'hint:' + key].find(id => voice.take.current?.has(id));
-                            return <div key={key}>
-                            <p><b dir="rtl" lang="ar">{verses[a - 1][Number(key.split(':')[1]) - 1]}</b> {Array.from(labels).join(' · ')}</p>
-                            {marker && <button onClick={() => void compare(key, marker)}>Comparer ma voix au récitateur</button>}
-                            {!scheduled && issues.some(([, issue]) => issue.key === key) && <button disabled={confirmed.has(key)} onClick={() => setConfirmed(prev => new Set([...prev, key]))}>{confirmed.has(key) ? 'Confirmé' : 'Confirmer ce signalement'}</button>}
-                            {!scheduled && issues.some(([, issue]) => issue.key === key) && <button onClick={() => setDismissed(prev => new Set([...prev, ...issues.filter(([, issue]) => issue.key === key).map(([id]) => id)]))}>Écarter ce signalement</button>}
-                        </div>; })}
-                        <button onClick={() => { if (a === from && a === to) reset(a); else select(chapter.id, a, a); }}><RotateCcw size={15}/> Revoir ce verset</button>
-                    </div>)}
-                    {to > from && <div className="recall-tools">{[...new Set([Math.min(ayah, to - 1), ...affected.map(a => Math.max(from, a - 1))])].map(a =>
-                        <button key={a} onClick={() => liaison(a)}>Travailler la liaison {a} → {a + 1}</button>)}</div>}
-                    {!!affected.length && <button className="recall-action" disabled={scheduled} onClick={schedule}>{scheduled ? 'Ajouté à mes révisions' : 'Ajouter à mes révisions'}</button>}
-                    {!affected.includes(ayah) && <button disabled={rated.has(ayah)} onClick={confirmRecall}>{rated.has(ayah) ? 'Rappel enregistré' : 'J’ai récité le verset ' + ayah + ' sans aide'}</button>}
-                    <button onClick={() => reset(from)}>Recommencer le passage</button>
-                </section>}
-            </PupitreBottom>
-        </Pupitre>
-        <small className="recall-credits"><a href="https://tilawa.dev/">Tilawa</a> · modèle sous <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · texte <a href="https://tanzil.net/">Tanzil</a> · <a href="/tilawa/v2/NOTICE.md">Crédits</a></small>
-    </main>;
+
+    function beginVoice(start: number, end: number, word?: number, append = false, guided = false) {
+        stopExcerpts();
+        setShowColors(false);
+        setReachedEnd(false);
+        confirmedEnd.current = false;
+        setAnswered(false);
+        endOfTake.current = end;
+        if (!append) {
+            setSavedTake('');
+            saveId.current = crypto.randomUUID();
+            startOfTake.current = start;
+            firstWordOfTake.current = word ?? 1;
+            handledIssue.current.clear();
+            setEvidence(emptyEvidence());
+            setUnconfirmed(new Set());
+            setConfirmed(new Set());
+            setDismissed(new Set());
+        }
+        setPhase('recite');
+        void voice.start(
+            chapter.id,
+            start,
+            end,
+            retain,
+            edition.level,
+            word,
+            append,
+            guided
+                ? {
+                      words: verses[start - 1]?.length ?? 1,
+                      onPause: () => setAnswered(true),
+                  }
+                : undefined,
+        );
+    }
+
+    function hint(a: number, w: number) {
+        const key = a + ':' + w;
+        voice.markHint(key);
+        setHints(old => new Set([...old, key]));
+    }
+
+    function closePronunciation(finalize = false) {
+        autoStartTeacherRef.current = false;
+        void pronunciationPractice.cancel();
+        stopExcerpts();
+        if (finalize) {
+            sessionStats.finalizeSession();
+        } else {
+            sessionStats.discardSession();
+        }
+        setQlMode(null);
+        setShowTeacherIntro(false);
+        setFindingIndex(0);
+    }
+
+    function selectRecitationStart(word: MushafWord) {
+        if (running || pronunciationBusy || word.kind !== 'word') return;
+        const [surah, verse] = word.verseKey.split(':').map(Number);
+        stopExcerpts();
+        if (surah !== chapter.id || verse < from || verse > to) {
+            if (pronunciation) void pronunciationPractice.cancel();
+            select(surah, verse, chapters[surah - 1].count, qlMode === 'teacher' ? 'teacher' : 'memory', word.position);
+            return;
+        }
+        if (pronunciation && pronunciationPractice.status !== 'preparing') void pronunciationPractice.cancel();
+        setFindingIndex(0);
+        setEvidence(emptyEvidence());
+        setPhase('ready');
+        setAyah(verse);
+        setRecitationStart({ ayah: verse, word: word.position });
+    }
+
+    function wordState(w: MushafWord) {
+        const [s, a] = w.verseKey.split(':').map(Number);
+        const chosen = s === chapter.id && a >= from && a <= passageEnd && w.kind === 'word';
+        const [firstToken, lastToken] = recognitionRange(w.verseKey, w.position);
+        const firstKey = a + ':' + firstToken;
+        const lastKey = a + ':' + lastToken;
+        const heard = (evidence.heard.has(firstKey) && evidence.heard.has(lastKey)) || (qlHeardWords.has(firstKey) && qlHeardWords.has(lastKey));
+        const peek = hints.has(firstKey) || hints.has(lastKey);
+        const cur = evidence.position;
+        const flagged = notes.has(firstKey) || notes.has(lastKey);
+        const pronunciationMatch =
+            pronunciation &&
+            s === chapter.id &&
+            a === ayah &&
+            w.kind === 'word' &&
+            (pronunciationPractice.matchesPrint ? voicePosition === w.position : voicePosition >= firstToken && voicePosition <= lastToken);
+        const lexicalMatch = w.kind === 'word' && s === chapter.id && cur?.ayah === a && cur.word >= firstToken && cur.word <= lastToken;
+        const followsVoice = w.kind === 'word' && s === chapter.id && a === livePosition?.ayah && w.position === livePosition.word;
+        const recalled = (mode === 'reveal' || qlMode === 'hifdh' || follow) && heard;
+        const memoryMask = ((mode === 'memory' || mode === 'reveal') && phase === 'recite' || qlMode === 'hifdh') && !peek && !recalled;
+        return {
+            masked: chosen && (hiddenExam || memoryMask),
+            current: pronunciation ? !finding && (livePosition ? followsVoice : pronunciationMatch) : chosen && lexicalMatch,
+            reciting: pronunciation ? followsVoice : voice.status === 'listening' && chosen && lexicalMatch,
+            playing: w.kind === 'word' && w.key === narration.activeWord,
+            pronunciationFinding: !!finding && pronunciationMatch,
+            recitationStart: (awaitingStart || phase === 'ready' || (pronunciation && pronunciationPractice.status === 'listening' && !pronunciationPractice.matchedWord && !finding)) && w.kind === 'word'
+                ? s === chapter.id && a === ayah && w.position === (pronunciation && pronunciationPractice.status === 'listening' ? Math.max(1, printedVoicePosition) : startWord)
+                : undefined,
+            framed: s === chapter.id && a === visibleAyah,
+            review: chosen && (phase === 'review' || (profile.feedback === 'live' && !hiddenExam)) && flagged,
+            colors: phase !== 'recite' || profile.recitalColors === 'always' || (profile.recitalColors === 'after' && heard) || (profile.recitalColors === 'request' && showColors),
+        };
+    }
+
+    async function saveTake() {
+        try {
+            const blob = voice.take.current?.fullRecording();
+            if (!blob) return;
+            setSavedTake('saving');
+            await saveRecitation(blob, chapter.id, startOfTake.current, endOfTake.current, saveId.current);
+            setSavedTake('saved');
+        } catch {
+            setSavedTake('error');
+        }
+    }
+
+    function openPanel(nextPanel: Panel) {
+        setModeMenuOpen(false);
+        if (nextPanel === 'coach') {
+            setPanel(nextPanel);
+            return;
+        }
+        if (pronunciation) {
+            if (nextPanel === 'passage') void pronunciationPractice.cancel();
+            else closePronunciation(false);
+        }
+        if (prompt) {
+            promptRequest.current++;
+            setPrompt(null);
+        }
+        if (nextPanel === 'tajwid' || nextPanel === 'tajwid-rules' || (nextPanel === 'player' && !running)) {
+            setPanel(nextPanel);
+            return;
+        }
+        stopExcerpts();
+        if (running) void finish().then(() => { if (alive.current) setPanel(nextPanel); });
+        else setPanel(nextPanel);
+    }
+
+    const repairMarker = repair && [...issues.filter(([, issue]) => issue.key === repair).map(([id]) => id), 'hint:' + repair].find(id => voice.take.current?.has(id));
+    const page = pageForVerse(chapter.id, visibleAyah) || 1;
+    const firstPage = spread && page % 2 === 0 ? page - 1 : page;
+    const lastPage = spread ? firstPage + 1 : page;
+    const division = getJuzForPage(page)?.number ?? 1;
+    const pageTo = (p: number) => {
+        const key = PAGE_MANIFEST[p]?.verseKeys[0];
+        if (key) {
+            const [s, a] = key.split(':').map(Number);
+            go(s, a);
+        }
+    };
+
+    function go(s: number, a: number, end?: number) {
+        if (pronunciation) {
+            void pronunciationPractice.cancel();
+            setFindingIndex(0);
+        }
+        promptRequest.current++;
+        setPrompt(null);
+        stopExcerpts();
+        voice.cancel();
+        setRepair(null);
+        setPanel(null);
+        setModeMenuOpen(false);
+        sessionStats.clearSummary();
+        if (s === chapter.id) {
+            setEvidence(emptyEvidence());
+            setAyah(a);
+            setPhase('ready');
+            setRecitationStart({ ayah: a, word: 1 });
+        }
+        select(s, a, end ?? chapters[s - 1].count, qlMode === 'teacher' ? 'teacher' : mode);
+    }
+
+    const titles: Record<Panel, string> = {
+        menu: copy.menu.title,
+        settings: copy.menu.settings,
+        coach: copy.modes.teacher,
+        library: copy.menu.library,
+        appearance: copy.menu.appearance,
+        passage: copy.searchPassage,
+        layout: copy.menu.layout,
+        saved: copy.menu.saved,
+        focus: copy.menu.focus,
+        review: copy.summary.title,
+        player: copy.menu.player,
+        text: copy.menu.text,
+        tajwid: copy.menu.tajwid,
+        'tajwid-rules': copy.menu.tajwid,
+        revisions: copy.menu.revisions,
+    };
+
+    const level = edition.level;
+    const handledIssue = useRef(new Set<string>());
+    useEffect(() => {
+        if (phase !== 'recite' || voice.status !== 'listening' || profile.feedback !== 'live' || ['follow', 'solo', 'duo', 'link', 'oral'].includes(mode) || level === 'off') return;
+        const latest = Object.entries(evidence.issues).find(([id, v]) => !handledIssue.current.has(id) && profile.alerts.includes(v.label));
+        if (!latest) return;
+        handledIssue.current.add(latest[0]);
+        setRepair(latest[1].key);
+        void finish();
+    }, [phase, voice.status, evidence.issues, profile.feedback, profile.alerts, mode, level]);
+
+    // Launch one of the 5 floating glassmorphism modes
+    function selectFloatingMode(id: RecitationModeId) {
+        setModeMenuOpen(false);
+        setPanel(null);
+        setRepair(null);
+        sessionStats.clearSummary();
+        handledIssue.current.clear();
+        promptRequest.current++;
+        setPrompt(null);
+
+        if (id === 'record') {
+            if (pronunciation) closePronunciation(false);
+            setPanel('library');
+            return;
+        }
+        if (id === 'listen') {
+            if (pronunciation) closePronunciation(false);
+            void listen(
+                () => Array.from({ length: chapter.count - ayah + 1 }, (_, i) => oneVerse(ayah + i)),
+                'Fin de la sourate',
+                preferences,
+            );
+            return;
+        }
+
+        // Voice-powered modes: Teacher (strict), Track (live follow), Hifdh (masked recall)
+        voice.cancel();
+        stopExcerpts();
+        narration.prime();
+        setEvidence(emptyEvidence());
+        setHints(new Set());
+        setQlHeardWords(new Set());
+        setFindingIndex(0);
+
+        if (id === 'teacher') {
+            setMode('memory');
+            setPhase('ready');
+            setQlMode('teacher');
+            setShowTeacherIntro(true);
+            sessionStats.beginSession('teacher', chapter.id, ayah);
+            autoStartTeacherRef.current = true;
+            if (pronunciationPractice.ready) {
+                // Brief visual intro feel then auto-start immediately
+                setTimeout(() => {
+                    if (alive.current && autoStartTeacherRef.current) {
+                        autoStartTeacherRef.current = false;
+                        beginRef.current();
+                    }
+                }, 450);
+            } else {
+                void pronunciationPractice.prepare();
+            }
+            return;
+        }
+
+        if (id === 'track') {
+            setMode('follow');
+            setShowTeacherIntro(false);
+            sessionStats.beginSession('track', chapter.id, ayah);
+            if (pronunciationPractice.available) {
+                setQlMode('track');
+                setPhase('ready');
+                autoStartTeacherRef.current = true;
+                if (pronunciationPractice.ready) {
+                    setTimeout(() => {
+                        if (alive.current && autoStartTeacherRef.current) {
+                            autoStartTeacherRef.current = false;
+                            beginRef.current();
+                        }
+                    }, 80);
+                } else {
+                    void pronunciationPractice.prepare();
+                }
+            } else {
+                setQlMode(null);
+                beginVoice(ayah, chapter.count);
+            }
+            return;
+        }
+
+        if (id === 'hifdh') {
+            setMode('reveal');
+            setShowTeacherIntro(false);
+            sessionStats.beginSession('hifdh', chapter.id, ayah);
+            if (pronunciationPractice.available) {
+                setQlMode('hifdh');
+                setPhase('recite');
+                autoStartTeacherRef.current = true;
+                if (pronunciationPractice.ready) {
+                    setTimeout(() => {
+                        if (alive.current && autoStartTeacherRef.current) {
+                            autoStartTeacherRef.current = false;
+                            beginRef.current();
+                        }
+                    }, 80);
+                } else {
+                    void pronunciationPractice.prepare();
+                }
+            } else {
+                setQlMode(null);
+                beginVoice(ayah, chapter.count);
+            }
+        }
+    }
+
+    function launchExtraDrill(id: 'duo' | 'link' | 'oral' | 'manual') {
+        setPanel(null);
+        setRepair(null);
+        if (pronunciation) closePronunciation(false);
+        setMode(id === 'manual' ? 'memory' : id);
+        if (id === 'manual') {
+            reset(ayah);
+            return;
+        }
+        setHints(new Set());
+        if (id === 'duo' || id === 'link') {
+            const model = id === 'link' ? Math.min(ayah, to - 1) : ayah;
+            void playPrompt(id, model);
+            return;
+        }
+        beginVoice(ayah, to);
+    }
+
+    async function finishReview(automatic = false) {
+        if (voice.status === 'loading') {
+            voice.cancel();
+            setPhase('ready');
+            if (prompt) setPrompt({ ...prompt, stage: 'waiting' });
+            return;
+        }
+        const request = promptRequest.current;
+        await finish();
+        if (!alive.current || request !== promptRequest.current) return;
+        if (prompt?.stage === 'recording') {
+            if (!confirmedEnd.current) setUnconfirmed(previous => new Set([...previous, prompt.target]));
+            const nextModel = nextRecallPrompt(prompt.kind, prompt.target, to);
+            if (nextModel !== null) {
+                if (automatic) void playPrompt(prompt.kind, nextModel, true);
+                else setPrompt({ ...prompt, stage: 'review' });
+                return;
+            }
+        }
+        setPrompt(null);
+        const summaryResult = sessionStats.finalizeSession();
+        if (!summaryResult) setPanel('review');
+    }
+
+    const finishCourse = useRef(finishReview);
+    finishCourse.current = finishReview;
+    useEffect(() => {
+        if (!(reachedEnd || answered) || voice.status !== 'listening' || !['solo', 'duo', 'follow', 'link', 'reveal', 'oral'].includes(mode)) return;
+        const timer = setTimeout(() => void finishCourse.current(true), answered ? 0 : 550);
+        return () => clearTimeout(timer);
+    }, [reachedEnd, answered, voice.status, mode]);
+    useEffect(() => {
+        if (voice.status === 'idle' && voice.error && prompt?.stage === 'recording') {
+            setPhase('ready');
+            setPrompt({ ...prompt, stage: 'waiting' });
+        }
+    }, [voice.status, voice.error, prompt]);
+
+    const oneVerse = (verse: number): RecallClip => ({
+        url: getAudioUrl(edition.reciter, chapter.offset + verse),
+        from: 0,
+        label: chapter.latin + ' · ' + verse,
+        ayah: verse,
+    });
+
+    function recordPrompt(step: Prompt, append = false) {
+        setAyah(step.target);
+        setPrompt({ ...step, stage: 'recording' });
+        beginVoice(step.target, step.target, undefined, append, true);
+    }
+
+    async function playPrompt(kind: Prompt['kind'], model: number, append = false) {
+        const request = ++promptRequest.current;
+        const target = kind === 'link' ? model + 1 : model;
+        setAyah(model);
+        setPhase('ready');
+        setPrompt({ kind, model, target, stage: 'playing' });
+        const played = await listen(() => [oneVerse(model)]);
+        if (!alive.current || promptRequest.current !== request) return;
+        const step = { kind, model, target, stage: 'waiting' } as const;
+        if (played) recordPrompt(step, append);
+        else setPrompt(step);
+    }
+
+    function listenVerse() {
+        void listen(() => [oneVerse(ayah)]);
+    }
+
+    function listenPronunciation(targetFinding?: PracticeFinding, scope: CoachExample = 'word') {
+        if (!targetFinding) return listen(() => [oneVerse(ayah)]);
+        const verseKey = chapter.id + ':' + ayah;
+        const target = pronunciationPractice.matchesPrint ? targetFinding.word : printedRecallWord(verseKey, targetFinding.word);
+        if (target < 1 || target > printedCount) return Promise.resolve(false);
+        const first = scope === 'context' ? Math.max(1, target - 1) : target;
+        const last = scope === 'context' ? Math.min(printedCount, target + 1) : target;
+        return listen(signal => {
+            const prepared = new Map<number, Promise<RecallClip>>();
+            async function loadWord(position: number): Promise<RecallClip> {
+                const url = quranWordAudioUrl(verseKey, position);
+                if (!url) throw Error('Prononciation indisponible.');
+                const [word] = recognitionRange(verseKey, position);
+                const clip = { url, from: 0, label: 'Prononciation du mot', verseKey };
+                if (!edition.coachPortrait) return clip;
+                const units = await pronunciationPractice.examplePhones(ayah, position);
+                const analyzeSpeech = (current: AbortSignal) => speechForClip(url, units, word, pronunciationPractice.measureExample, current);
+                return scope === 'word'
+                    ? { ...clip, speech: estimateCoachSpeech(units, word), analyzeSpeech }
+                    : { ...clip, speech: await analyzeSpeech(signal) };
+            }
+            return Array.from({ length: last - first + 1 }, (_, index) => async () => {
+                const position = first + index;
+                const clip = await (prepared.get(position) ?? loadWord(position));
+                if (position < last && edition.coachPortrait) {
+                    const ahead = loadWord(position + 1);
+                    void ahead.catch(() => undefined);
+                    prepared.set(position + 1, ahead);
+                }
+                return clip;
+            });
+        });
+    }
+
+    function listenMistakeWord(mistake: CoachMistake) {
+        const verseKey = mistake.surah + ':' + mistake.ayah;
+        const url = quranWordAudioUrl(verseKey, mistake.word);
+        if (url) {
+            void listen(async () => [{ url, from: 0, label: mistake.wordText, verseKey }]);
+        } else {
+            const ch = chapters[mistake.surah - 1];
+            if (ch) void listen(async () => [{ url: getAudioUrl(edition.reciter, ch.offset + mistake.ayah), from: 0, label: ch.latin + ' · ' + mistake.ayah }]);
+        }
+    }
+
+    function playPassage() {
+        if (narration.status === 'playing') {
+            narration.pause();
+            return;
+        }
+        if (narration.status === 'paused') {
+            narration.resume();
+            return;
+        }
+        if (narration.status !== 'idle') {
+            stopExcerpts();
+            return;
+        }
+        void listen(() => Array.from({ length: to - from + 1 }, (_, index) => oneVerse(from + index)), 'Fin du passage', preferences);
+    }
+
+    function changePlayer(change: Partial<MemoryPlayerPreferences>) {
+        if (Object.keys(change).some(option => option !== 'phonetics' && option !== 'translation')) stopExcerpts();
+        savePlayerPreferences(change);
+    }
+
+    function changeDockPace(change: Partial<MemoryPlayerPreferences>) {
+        savePlayerPreferences(change);
+        narration.updatePace(useMemoryPlayerPreferences.getState().options);
+    }
+
+    function listenWords(surah: number, verse: number, first: number, last: number, count: number) {
+        const currentPassage = surah === chapter.id && verse >= from && verse <= to;
+        void listen(
+            async () => [
+                {
+                    ...await excerpt(surah, verse, count, first, last, mushafReciter(edition.reciter).quranComId),
+                    ayah: currentPassage ? verse : undefined,
+                },
+            ],
+            'Fin de la plage de mots',
+            preferences,
+        );
+    }
+
+    function listenFromWord(surah: number, verse: number, position: number) {
+        const inside = surah === chapter.id && verse >= from && verse <= to;
+        const end = inside ? to : verse;
+        const reciter = mushafReciter(edition.reciter).quranComId;
+        const clips = Array.from({ length: end - verse + 1 }, (_, index) => async () => {
+            const number = verse + index;
+            const count = mushafWordCount(surah, number);
+            return { ...await excerpt(surah, number, count, index === 0 ? position : 1, count, reciter), ayah: inside ? number : undefined };
+        });
+        void listen(() => clips, 'Fin du passage', preferences);
+    }
+
+    const audioRunning = narration.status !== 'idle';
+    const clock = focusEnd ? Math.max(0, Math.ceil((focusEnd - now) / 1000)) : 0;
+    const links = (id: Panel, label: string, icon: React.ReactNode) => (
+        <button key={id} type="button" onClick={() => openPanel(id)}>
+            {icon}
+            <span>{label}</span>
+        </button>
+    );
+    const timingControls = (
+        <TajwidCoachSettings
+            rules={tajwidRules}
+            portrait={!!edition.coachPortrait}
+            onRules={updateTajwidRules}
+            onPortrait={coachPortrait => changeEdition({ coachPortrait })}
+        />
+    );
+
+    const practiceStatus = pronunciationPractice.status;
+    const correctionActive = isTeacherMode && !!pronunciationPractice.correction;
+    const recording = running || (pronunciation && (practiceStatus === 'listening' || practiceStatus === 'opening' || practiceStatus === 'analyzing'));
+    const justValidated =
+        isTeacherMode && practiceStatus === 'listening' && !correctionActive && !!pronunciationPractice.acceptedWord && !pronunciationPractice.matchedWord;
+    const correction = pronunciationPractice.correction;
+
+    const turnPhase: CorrectionTurnPhase =
+        practiceStatus === 'opening'
+            ? 'opening'
+            : practiceStatus === 'analyzing'
+                ? 'checking'
+                : practiceStatus === 'listening'
+                    ? correction?.prompt === 'unclear'
+                        ? 'repeat-clearer'
+                        : 'repeat'
+                    : pronunciationControls.silent
+                        ? 'silent'
+                        : !audioRunning && (correction?.prompt === 'wait' || correction?.holdAfterModel)
+                            ? 'retry'
+                            : 'model';
+
+    function beginFromDock() {
+        setPanel(null);
+        setShowTeacherIntro(false);
+        if (!sessionStats.hasActiveSession() && qlMode) {
+            sessionStats.beginSession(qlMode, chapter.id, ayah);
+        }
+        pronunciationControls.begin();
+    }
+
+    function stopActiveSession() {
+        if (pronunciation) {
+            closePronunciation(true);
+            setPhase('ready');
+        } else if (running) {
+            void finishReview();
+        }
+    }
+
+    function handleSkipCorrection() {
+        if (finding) {
+            const printedPos = pronunciationPractice.matchesPrint
+                ? finding.word
+                : printedRecallWord(chapter.id + ':' + ayah, finding.word);
+            sessionStats.markWordSkipped(chapter.id, ayah, printedPos);
+        }
+        void pronunciationControls.skip();
+    }
+
+    // Build live 2–3 word snippet for the emerald green bottom bar
+    const activeWordIdx = livePosition ? livePosition.word : cursor;
+    const recentArabicSnippet = (() => {
+        if (activeWordIdx > 0 && words.length > 0) {
+            const endIdx = Math.min(words.length, activeWordIdx);
+            const startIdx = Math.max(0, endIdx - 3);
+            return words.slice(startIdx, endIdx).join(' ');
+        }
+        if (justValidated) return copy.correction.wordVerified;
+        return '';
+    })();
+
+    const activeBarMode: 'teacher' | 'track' | 'hifdh' =
+        qlMode ?? (mode === 'reveal' ? 'hifdh' : 'track');
+
+    const surahDisplayName = lang === 'ar' ? chapter.name : chapter.latin;
+    const isPlainLayout = layout.layout === 'plain';
+
+    // Determine which frosted glass overlay sheet is currently active
+    const showingSummary = !!sessionStats.summary && !panel;
+    const showingCorrection = correctionActive && !!finding && !panel && !showingSummary;
+    const showingTeacherIntro =
+        isTeacherMode &&
+        showTeacherIntro &&
+        !showingCorrection &&
+        !showingSummary &&
+        !panel &&
+        ['idle', 'preparing', 'ready', 'opening', 'error'].includes(practiceStatus);
+    const showingActiveBar = recording && !showingCorrection && !showingTeacherIntro && !showingSummary;
+
+    const coursePrompt = prompt && (
+        <div
+            className="memory-recitation-prompt"
+            aria-label={prompt.kind === 'duo' ? copy.menu.duoEcho : copy.menu.linking}
+            data-course={prompt.kind}
+            data-course-stage={prompt.stage}
+            data-course-verse={prompt.target}
+        >
+            <b>{prompt.kind === 'duo' ? copy.menu.duoEcho : copy.menu.linking}</b>
+            <span role="status">
+                {prompt.stage === 'playing'
+                    ? `${copy.correction.ayahBadge(formatNum(prompt.model, lang))}`
+                    : prompt.stage === 'review'
+                        ? `${copy.correction.ayahBadge(formatNum(prompt.target, lang))}`
+                        : voice.status === 'loading'
+                            ? copy.teacherIntro.openingMic
+                            : copy.correction.ayahBadge(formatNum(prompt.target, lang))}
+            </span>
+            <div className="memory-inline-tools">
+                {prompt.stage === 'waiting' && (
+                    <>
+                        <button type="button" onClick={() => void playPrompt(prompt.kind, prompt.model)}>
+                            {copy.correction.replayWord}
+                        </button>
+                        <button type="button" onClick={() => recordPrompt(prompt)}>
+                            {copy.teacherIntro.startNow}
+                        </button>
+                    </>
+                )}
+                {prompt.stage === 'review' && (
+                    <>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setPrompt(null);
+                                setPanel('review');
+                            }}
+                        >
+                            {copy.summary.title}
+                        </button>
+                        <button type="button" onClick={() => void playPrompt(prompt.kind, prompt.target + 1, true)}>
+                            {copy.nextPage}
+                        </button>
+                    </>
+                )}
+                {prompt.stage !== 'recording' && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            promptRequest.current++;
+                            stopExcerpts();
+                            setPrompt(null);
+                        }}
+                    >
+                        {copy.teacherIntro.close}
+                    </button>
+                )}
+            </div>
+        </div>
+    );
+
+    const glassOverlay = (
+        <>
+            {showingTeacherIntro && (
+                <TeacherIntroSheet
+                    lang={lang}
+                    dir={dir}
+                    copy={copy}
+                    surahName={surahDisplayName}
+                    ayah={ayah}
+                    status={practiceStatus === 'idle' || practiceStatus === 'preparing' || practiceStatus === 'ready' || practiceStatus === 'opening' || practiceStatus === 'error' ? practiceStatus : 'preparing'}
+                    preparationText={pronunciationPractice.preparation}
+                    errorText={pronunciationPractice.error}
+                    available={pronunciationPractice.available}
+                    onStart={() => {
+                        if (practiceStatus === 'error' || !pronunciationPractice.ready) {
+                            autoStartTeacherRef.current = true;
+                            void pronunciationPractice.prepare();
+                        } else {
+                            beginFromDock();
+                        }
+                    }}
+                    onClose={() => closePronunciation(false)}
+                />
+            )}
+
+            {showingCorrection && finding && (
+                <CoachCorrectionSheet
+                    lang={lang}
+                    dir={dir}
+                    copy={copy}
+                    ayah={ayah}
+                    words={words}
+                    first={firstFindingToken}
+                    last={lastFindingToken}
+                    finding={finding}
+                    phase={turnPhase}
+                    onReplay={() => void pronunciationControls.replay()}
+                    onRetry={beginFromDock}
+                    onSkip={handleSkipCorrection}
+                />
+            )}
+
+            {showingSummary && sessionStats.summary && (
+                <CoachSummarySheet
+                    summary={sessionStats.summary}
+                    lang={lang}
+                    dir={dir}
+                    copy={copy}
+                    onDone={() => {
+                        sessionStats.clearSummary();
+                        setPhase('ready');
+                    }}
+                    onListenMistake={listenMistakeWord}
+                    onJumpToMistake={mistake => {
+                        sessionStats.clearSummary();
+                        go(mistake.surah, mistake.ayah);
+                    }}
+                />
+            )}
+        </>
+    );
+
+    return (
+        <div
+            className="memory-reader ql-mushaf-shell"
+            data-paper={edition.paper}
+            data-ink={edition.ink}
+            data-frame={edition.frame}
+            data-band={edition.band}
+            data-seal={edition.seal}
+            data-curve={edition.curve}
+            data-ql-active={recording || undefined}
+        >
+            <audio
+                ref={narration.audio}
+                preload="metadata"
+                onPlaying={narration.markPlaying}
+                onPause={narration.markSilent}
+                onWaiting={narration.markSilent}
+            />
+
+            <Pupitre activity="memorization" layoutState={layout} title={copy.menu.title} toolbar={false} documentKey={'hifdh-recall:' + chapter.id + ':' + attempt}>
+                <PupitreTop>
+                    {/* Minimal video-inspired top bar */}
+                    <header className="memory-bar ql-topbar" dir="ltr">
+                        <div className="ql-topbar-group">
+                            <Link to="/" className="ql-top-icon" aria-label={copy.backHome}>
+                                <ArrowLeft size={20} />
+                            </Link>
+                            <button
+                                type="button"
+                                className="ql-progress-badge"
+                                onClick={() => openPanel(clock > 0 ? 'focus' : 'passage')}
+                                aria-label={copy.searchPassage}
+                            >
+                                {clock > 0 ? (
+                                    <span>
+                                        {Math.floor(clock / 60)}:{String(clock % 60).padStart(2, '0')}
+                                    </span>
+                                ) : (
+                                    <>
+                                        <b>{formatNum(ayah, lang)}</b>
+                                        <small>{formatNum(chapter.count, lang)}</small>
+                                    </>
+                                )}
+                            </button>
+                            <button
+                                type="button"
+                                className="ql-top-icon"
+                                aria-label={copy.searchPassage}
+                                onClick={() => openPanel('passage')}
+                            >
+                                <Search size={20} />
+                            </button>
+                        </div>
+
+                        <div className="ql-topbar-group">
+                            <button
+                                type="button"
+                                className="ql-top-icon"
+                                data-colors={profile.colors}
+                                aria-label={copy.tajwidOptions}
+                                onClick={() => openPanel('tajwid')}
+                            >
+                                <Sparkles size={20} />
+                            </button>
+                            <button
+                                type="button"
+                                className="ql-more-pill"
+                                aria-label={copy.moreMenu}
+                                onClick={() => openPanel('menu')}
+                            >
+                                <MoreHorizontal size={20} />
+                            </button>
+                        </div>
+                    </header>
+
+                    {/* Full-bleed interactive Mushaf */}
+                    <RecallBook
+                        surah={chapter.id}
+                        ayah={visibleAyah}
+                        busy={running || pronunciationBusy || !!prompt}
+                        state={wordState}
+                        layout={layout}
+                        onSpread={setSpread}
+                        onHint={hint}
+                        onStudy={async () => stopExcerpts()}
+                        onVerse={a => {
+                            if (a >= 1 && a <= chapter.count) {
+                                setAyah(a);
+                                setRecitationStart({ ayah: a, word: 1 });
+                            }
+                        }}
+                        onNavigate={go}
+                        onListenWords={listenWords}
+                        onPlayFromWord={listenFromWord}
+                        onSelectStart={selectRecitationStart}
+                        activeWord={narration.activeWord}
+                        practiceVerse={pronunciation ? chapter.id + ':' + visibleAyah : chapter.id + ':' + ayah}
+                        practiceWord={awaitingStart ? startWord : livePosition?.word ?? printedVoicePosition}
+                    />
+                </PupitreTop>
+
+                <PupitreBottom aria-label={copy.openModes}>
+                    <div className="memory-dock-anchor ql-dock-anchor">
+                        {/* Floating glass overlays (Teacher Intro / Strict Correction / Session Summary) */}
+                        {glassOverlay}
+
+                        {/* Floating 5-mode glassmorphism popover above the mic */}
+                        <RecitationModeMenu
+                            open={modeMenuOpen}
+                            dir={dir}
+                            copy={copy}
+                            disabledWords={!words.length}
+                            quranLabAvailable={pronunciationPractice.available}
+                            onSelect={selectFloatingMode}
+                            onClose={() => setModeMenuOpen(false)}
+                        />
+
+                        {/* Emerald-green active listening bar OR warm parchment idle capsule bar */}
+                        {showingActiveBar ? (
+                            <ActiveRecitationBar
+                                lang={lang}
+                                dir={dir}
+                                copy={copy}
+                                surahLabel={surahDisplayName}
+                                ayah={visibleAyah}
+                                recentText={recentArabicSnippet}
+                                mode={activeBarMode}
+                                showHint={qlMode === 'hifdh' || mode === 'reveal'}
+                                hintDisabled={next < 0}
+                                onHint={() => {
+                                    if (next >= 0) hint(ayah, next + 1);
+                                }}
+                                onStop={stopActiveSession}
+                            />
+                        ) : !showingSummary && !showingCorrection ? (
+                            <nav className="ql-idle-capsule" aria-label={copy.menu.title} dir={dir}>
+                                <div className="ql-capsule-side">
+                                    <button
+                                        type="button"
+                                        className="ql-page-nav"
+                                        aria-label={copy.prevPage}
+                                        disabled={firstPage <= 1}
+                                        onClick={() => pageTo(firstPage - 1)}
+                                    >
+                                        {dir === 'rtl' ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="ql-capsule-meta"
+                                        onClick={() => openPanel('passage')}
+                                    >
+                                        <strong>
+                                            {formatNum(firstPage, lang)}
+                                            {spread ? `–${formatNum(lastPage, lang)}` : ''}
+                                        </strong>
+                                        <small>{edition.hizb ? `${copy.hizbLabel} ${formatNum(hizbAt(chapter.id, visibleAyah), lang)}` : copy.pageLabel}</small>
+                                    </button>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    className="ql-capsule-mic"
+                                    aria-label={copy.openModes}
+                                    aria-expanded={modeMenuOpen}
+                                    onClick={() => {
+                                        if (showingTeacherIntro) {
+                                            closePronunciation(false);
+                                        } else {
+                                            setModeMenuOpen(v => !v);
+                                        }
+                                    }}
+                                >
+                                    <Mic size={22} strokeWidth={2.1} />
+                                </button>
+
+                                <div className="ql-capsule-side is-end">
+                                    {audioRunning ? (
+                                        <MemoryInlinePlayer
+                                            preferences={preferences}
+                                            status={narration.status}
+                                            progress={`${narration.round}/${narration.total}`}
+                                            disabled={running || pronunciationBusy || !!prompt}
+                                            onPlay={playPassage}
+                                            onChange={changeDockPace}
+                                        />
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            className="ql-capsule-meta"
+                                            onClick={() => openPanel('passage')}
+                                        >
+                                            <strong>{surahDisplayName}</strong>
+                                            <small>
+                                                {copy.juzLabel} {formatNum(division, lang)}
+                                            </small>
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        className="ql-page-nav"
+                                        aria-label={copy.nextPage}
+                                        disabled={lastPage >= 604}
+                                        onClick={() => pageTo(lastPage + 1)}
+                                    >
+                                        {dir === 'rtl' ? <ChevronLeft size={17} /> : <ChevronRight size={17} />}
+                                    </button>
+                                </div>
+                            </nav>
+                        ) : null}
+                    </div>
+
+                    {pronunciation && (
+                        <span className="memory-coach-announcement" role="status">
+                            {correctionActive && finding
+                                ? coachFindingLabel(finding)
+                                : pronunciationPractice.error || (justValidated ? copy.correction.wordVerified : null)}
+                        </span>
+                    )}
+
+                    {!hiddenExam && (preferences.phonetics || preferences.translation) && !showingCorrection && !showingSummary && (
+                        <div className="memory-captions">
+                            {preferences.phonetics && (
+                                <p className="memory-phonetics">
+                                    {(phonetics?.surah === captionSurah && phonetics.values.get(captionIndex)) || 'Phonétique · ' + captionRef}
+                                </p>
+                            )}
+                            {preferences.translation && (
+                                <p className="memory-translation" lang={lang === 'en' ? 'en' : 'fr'}>
+                                    {translations?.surah === captionSurah ? translations.values.get(captionIndex) || '' : captionRef}
+                                </p>
+                            )}
+                        </div>
+                    )}
+
+                    {coursePrompt}
+                    {pronunciation && practiceStatus === 'error' && !showingTeacherIntro && pronunciationPractice.error && (
+                        <p className="memory-message" role="alert">
+                            {pronunciationPractice.error}{' '}
+                            <button type="button" onClick={beginFromDock}>
+                                {copy.teacherIntro.retry}
+                            </button>
+                        </p>
+                    )}
+                    {(voice.error || loadError) && (
+                        <p className="memory-message" role="alert">
+                            {voice.error || 'Passage indisponible.'}{' '}
+                            {loadError && (
+                                <button type="button" onClick={() => setRetry(n => n + 1)}>
+                                    {copy.teacherIntro.retry}
+                                </button>
+                            )}
+                        </p>
+                    )}
+
+                    {audioStatus && !pronunciation && !showingSummary && (
+                        <div className="memory-audio-status" aria-live="polite">
+                            <span>{audioStatus}</span>
+                            {audioRunning && (
+                                <button type="button" onClick={stopExcerpts} aria-label={copy.stop}>
+                                    <Square size={13} />
+                                </button>
+                            )}
+                        </div>
+                    )}
+
+                    {phase === 'recite' && !pronunciation && !showingActiveBar && (
+                        <div className="memory-inline-tools">
+                            {!hiddenExam && (
+                                <button type="button" disabled={next < 0} onClick={() => hint(ayah, next + 1)}>
+                                    <Lightbulb /> {copy.hintNextWord}
+                                </button>
+                            )}
+                            {!running && (
+                                <button type="button" onClick={() => void finishReview()}>
+                                    {copy.summary.title}
+                                </button>
+                            )}
+                            {profile.recitalColors === 'request' && (
+                                <button type="button" aria-pressed={showColors} onClick={() => setShowColors(!showColors)}>
+                                    Tajwid
+                                </button>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Extra Pupitre / iPhone Duo desk controls */}
+                    {!isPlainLayout && !showingCorrection && !showingSummary && !showingTeacherIntro && (
+                        <>
+                            <div className="memory-desk-actions">
+                                {links('settings', copy.menu.settings, <SlidersHorizontal />)}
+                                {links('player', copy.menu.player, <Headphones />)}
+                                {links('library', copy.menu.library, <ListMusic />)}
+                                {links('appearance', copy.menu.appearance, <Palette />)}
+                            </div>
+                            <div className="memory-desk-passage">
+                                <button type="button" aria-label={copy.prevPage} disabled={running || ayah <= 1} onClick={() => setAyah(a => Math.max(1, a - 1))}>
+                                    <ChevronRight />
+                                </button>
+                                <div>
+                                    <b>
+                                        {surahDisplayName} · {formatNum(chapter.id, lang)}:{formatNum(ayah, lang)}
+                                    </b>
+                                    {phase === 'ready' && !(prompt?.kind === 'link' && prompt.stage === 'waiting') && (
+                                        <span lang="ar" dir="rtl">
+                                            {words.join(' ')}
+                                        </span>
+                                    )}
+                                </div>
+                                <button
+                                    type="button"
+                                    aria-label={copy.nextPage}
+                                    disabled={running || ayah >= chapter.count}
+                                    onClick={() => setAyah(a => Math.min(chapter.count, a + 1))}
+                                >
+                                    <ChevronLeft />
+                                </button>
+                            </div>
+                        </>
+                    )}
+                </PupitreBottom>
+            </Pupitre>
+
+            {panel && !repair && (
+                <MemorySheet key={panel} title={titles[panel]} onClose={() => setPanel(null)} onBack={panel === 'tajwid-rules' ? () => setPanel('tajwid') : undefined}>
+                    {panel === 'menu' && (
+                        <div className="ql-menu-panel" dir={dir}>
+                            {/* FR / EN / AR Language switcher (without Wolof) */}
+                            <div className="ql-lang-row">
+                                <span className="ql-lang-title">
+                                    <Languages size={16} aria-hidden="true" />
+                                    {copy.languageLabel}
+                                </span>
+                                <div className="ql-lang-pills" role="group" aria-label={copy.languageLabel}>
+                                    {(
+                                        [
+                                            ['fr', 'FR'],
+                                            ['en', 'EN'],
+                                            ['ar', 'عربي'],
+                                        ] as const
+                                    ).map(([code, label]) => (
+                                        <button
+                                            key={code}
+                                            type="button"
+                                            aria-pressed={lang === code}
+                                            onClick={() => setLang(code as MemoryLang)}
+                                        >
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="memory-menu-grid">
+                                {links('player', copy.menu.player, <Headphones />)}
+                                {links('appearance', copy.menu.appearance, <Palette />)}
+                                {links('tajwid', copy.menu.tajwid, <Sparkles />)}
+                                {links('settings', copy.menu.settings, <SlidersHorizontal />)}
+                                {links('layout', copy.menu.layout, <PanelsTopLeft />)}
+                                {links('library', copy.menu.library, <ListMusic />)}
+                                {links('saved', copy.menu.saved, <Bookmark />)}
+                                {links('focus', copy.menu.focus, <Timer />)}
+                                {links('revisions', copy.menu.revisions, <RotateCcw />)}
+                                {links('text', copy.menu.text, <BookOpen />)}
+                            </div>
+
+                            <details className="ql-extra-drills">
+                                <summary>{copy.menu.extraDrills}</summary>
+                                <div className="memory-menu-grid" style={{ marginTop: 8 }}>
+                                    <button type="button" disabled={!words.length} onClick={() => launchExtraDrill('duo')}>
+                                        {copy.menu.duoEcho}
+                                    </button>
+                                    <button type="button" disabled={!words.length || to === from} onClick={() => launchExtraDrill('link')}>
+                                        {copy.menu.linking}
+                                    </button>
+                                    <button type="button" disabled={!words.length} onClick={() => launchExtraDrill('oral')}>
+                                        {copy.menu.oralExam}
+                                    </button>
+                                    <button type="button" disabled={!words.length} onClick={() => launchExtraDrill('manual')}>
+                                        {copy.menu.manualPractice}
+                                    </button>
+                                </div>
+                            </details>
+                        </div>
+                    )}
+
+                    {panel === 'passage' && <MemoryPassage page={page} surah={chapter.id} ayah={ayah} end={to} onGo={go} />}
+                    {panel === 'appearance' && <MemoryAppearance openTajwid={() => setPanel('tajwid')} />}
+                    {panel === 'tajwid' && <MemoryTajwid openRules={() => setPanel('tajwid-rules')} />}
+                    {panel === 'tajwid-rules' && <MemoryTajwidRules />}
+                    {panel === 'layout' && <PupitrePreferences state={layout} />}
+                    {panel === 'coach' && pronunciation && (
+                        <PronunciationPractice
+                            surah={chapter.id}
+                            ayah={ayah}
+                            words={words}
+                            startWord={startWord}
+                            practice={pronunciationPractice}
+                            finding={finding}
+                            index={findingIndex}
+                            options={timingControls}
+                            controls={pronunciationControls}
+                            stopModel={stopExcerpts}
+                            playingModel={narration.status === 'playing'}
+                            loadingModel={narration.status === 'loading'}
+                            onLeave={() => closePronunciation(false)}
+                            onWord={setFindingIndex}
+                            onPickWord={() => setPanel(null)}
+                            onBegin={beginFromDock}
+                            onNext={
+                                ayah < chapter.count
+                                    ? () => {
+                                          setPanel(null);
+                                          setEvidence(emptyEvidence());
+                                          setAyah(ayah + 1);
+                                      }
+                                    : undefined
+                            }
+                        />
+                    )}
+                    {panel === 'settings' && (
+                        <>
+                            <label>
+                                Niveau de correction
+                                <select value={level} onChange={e => changeEdition({ level: e.target.value as typeof level })}>
+                                    {Object.entries(levels).map(([key, label]) => (
+                                        <option value={key} key={key}>
+                                            {label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                            {timingControls}
+                            <StudyControls mode="memorisation" showRules={false} />
+                            <label>
+                                <input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)} /> Révéler les mots reconnus
+                            </label>
+                            <label>
+                                <input type="checkbox" checked={retain} onChange={e => setRetain(e.target.checked)} /> Garder ma voix pour comparer au bilan
+                            </label>
+                        </>
+                    )}
+                    {panel === 'focus' && (
+                        <>
+                            {clock > 0 ? (
+                                <>
+                                    <p>Temps restant · {Math.ceil(clock / 60)} min</p>
+                                    <button type="button" onClick={() => setFocusEnd(0)}>
+                                        {copy.stop}
+                                    </button>
+                                </>
+                            ) : (
+                                <>
+                                    <p>Choisissez la durée de votre séance.</p>
+                                    {[5, 10, 15, 25].map(n => (
+                                        <button
+                                            key={n}
+                                            type="button"
+                                            onClick={() => {
+                                                const time = Date.now();
+                                                tick(time);
+                                                setFocusEnd(time + n * 60000);
+                                                setPanel(null);
+                                            }}
+                                        >
+                                            {n} min
+                                        </button>
+                                    ))}
+                                </>
+                            )}
+                        </>
+                    )}
+                    {panel === 'saved' && (
+                        <>
+                            {marks.length + Object.values(verseNotes).length === 0 && <p>Aucun signet ni note. Appuyez longuement sur un verset pour en garder une trace.</p>}
+                            {marks.map(m => (
+                                <button key={m.id || m.savedAt} type="button" onClick={() => go(m.surah, m.ayah)}>
+                                    <Bookmark />
+                                    {m.label || 'Signet'} · {m.surah}:{m.ayah}
+                                </button>
+                            ))}
+                            {Object.values(verseNotes).map(n => (
+                                <button key={n.surah + ':' + n.ayah} type="button" onClick={() => go(n.surah, n.ayah)}>
+                                    <StickyNote />
+                                    {n.surah}:{n.ayah} · {n.text}
+                                </button>
+                            ))}
+                        </>
+                    )}
+                    {panel === 'player' && (
+                        <>
+                            <MemoryPlayerSettings
+                                preferences={preferences}
+                                reciter={edition.reciter}
+                                range={chapter.id + ':' + from + '–' + to}
+                                status={narration.status}
+                                onChange={changePlayer}
+                                onReciter={reciter => {
+                                    stopExcerpts();
+                                    changeEdition({ reciter });
+                                }}
+                                onPlay={playPassage}
+                                onStop={stopExcerpts}
+                                onVerse={listenVerse}
+                                onPassage={() => openPanel('passage')}
+                            />
+                            {bridge && from < to && words.length > 0 && (
+                                <button type="button" onClick={() => liaison(from)}>
+                                    Travailler la liaison
+                                </button>
+                            )}
+                            {audioStatus && <p role="status">{audioStatus}</p>}
+                        </>
+                    )}
+                    {panel === 'revisions' && (
+                        <>
+                            {dueCards.length ? (
+                                dueCards.map(card => (
+                                    <button key={card.id} type="button" onClick={() => go(card.surah, card.ayah, card.ayah)}>
+                                        {chapters[card.surah - 1]?.latin} · {copy.correction.ayahBadge(formatNum(card.ayah, lang))}
+                                    </button>
+                                ))
+                            ) : (
+                                <p>Aucun verset à réviser aujourd’hui.</p>
+                            )}
+                        </>
+                    )}
+                    {panel === 'library' && (
+                        <RecitationLibrary
+                            surah={chapter.id}
+                            from={ayah}
+                            to={to}
+                            onBeforeRecord={() => {
+                                stopExcerpts();
+                                voice.cancel();
+                            }}
+                        />
+                    )}
+                    {panel === 'text' && (
+                        <>
+                            <p className="memory-simple" lang="ar" dir="rtl">
+                                {words.map((w, i) => {
+                                    const hidden =
+                                        (mode === 'memory' || mode === 'reveal') &&
+                                        phase === 'recite' &&
+                                        !hints.has(keyAt(i + 1)) &&
+                                        !(follow && (evidence.heard.has(keyAt(i + 1)) || qlHeardWords.has(keyAt(i + 1))));
+                                    return (
+                                        <button key={i} type="button" onClick={() => hint(ayah, i + 1)} aria-label={hidden ? 'Dévoiler ' + (i + 1) : w}>
+                                            {hidden ? '•••' : w}
+                                        </button>
+                                    );
+                                })}
+                            </p>
+                            {preferences.phonetics && (
+                                <p>{phonetics?.values.get(chapter.offset + ayah) || (phonetics ? 'Phonétique indisponible.' : 'Chargement…')}</p>
+                            )}
+                            {preferences.translation && (
+                                <p>{translations?.values.get(chapter.offset + ayah) || (translations ? 'Traduction indisponible.' : 'Chargement…')}</p>
+                            )}
+                            <button type="button" disabled={running || ayah <= 1} onClick={() => setAyah(a => Math.max(1, a - 1))}>
+                                {copy.prevPage}
+                            </button>
+                            <button type="button" disabled={running || ayah >= chapter.count} onClick={() => setAyah(a => Math.min(chapter.count, a + 1))}>
+                                {copy.nextPage}
+                            </button>
+                        </>
+                    )}
+                    {panel === 'review' && phase === 'review' && (
+                        <section className="recall-console">
+                            <h2>{copy.summary.title}</h2>
+                            {voice.take.current && (
+                                <>
+                                    <button type="button" disabled={savedTake === 'saving' || savedTake === 'saved'} onClick={() => void saveTake()}>
+                                        {savedTake === 'saved' ? 'Prise conservée' : copy.modes.record}
+                                    </button>
+                                    {savedTake === 'error' && <p role="alert">Sauvegarde impossible sur cet appareil.</p>}
+                                </>
+                            )}
+                            <p>
+                                {hints.size} indices · {issues.length} signalements
+                            </p>
+                            {!affected.length && (
+                                <p>{evidence.heard.size ? copy.summary.subtitleZeroErrors : 'Séance terminée.'}</p>
+                            )}
+                            {affected.map(a => (
+                                <div key={a} className="recall-review">
+                                    <strong>
+                                        {surahDisplayName} · {a}
+                                    </strong>
+                                    {unconfirmed.has(a) && <p>Fin du verset à vérifier.</p>}
+                                    {[...notes]
+                                        .filter(([key]) => Number(key.split(':')[0]) === a)
+                                        .map(([key, labels]) => {
+                                            const marker = [
+                                                ...issues.filter(([, issue]) => issue.key === key).map(([id]) => id),
+                                                'hint:' + key,
+                                            ].find(id => voice.take.current?.has(id));
+                                            return (
+                                                <div key={key}>
+                                                    <p>
+                                                        <b dir="rtl" lang="ar">
+                                                            {verses[a - 1][Number(key.split(':')[1]) - 1]}
+                                                        </b>{' '}
+                                                        {Array.from(labels).join(' · ')}
+                                                    </p>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            stopExcerpts();
+                                                            setRepair(key);
+                                                        }}
+                                                    >
+                                                        {copy.correction.retryButton}
+                                                    </button>
+                                                    {marker && (
+                                                        <button type="button" onClick={() => void compare(key, marker)}>
+                                                            {copy.summary.listenWord}
+                                                        </button>
+                                                    )}
+                                                    {!scheduled && issues.some(([, issue]) => issue.key === key) && (
+                                                        <button
+                                                            type="button"
+                                                            disabled={confirmed.has(key)}
+                                                            onClick={() => setConfirmed(prev => new Set([...prev, key]))}
+                                                        >
+                                                            {confirmed.has(key) ? '✓' : 'Confirmer'}
+                                                        </button>
+                                                    )}
+                                                    {!scheduled && issues.some(([, issue]) => issue.key === key) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setDismissed(
+                                                                    prev =>
+                                                                        new Set([
+                                                                            ...prev,
+                                                                            ...issues.filter(([, issue]) => issue.key === key).map(([id]) => id),
+                                                                        ]),
+                                                                )
+                                                            }
+                                                        >
+                                                            Écarter
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (a === from && a === to) reset(a);
+                                            else select(chapter.id, a, a, mode);
+                                        }}
+                                    >
+                                        <RotateCcw size={15} /> {copy.summary.practiceAgain}
+                                    </button>
+                                </div>
+                            ))}
+                            {!!affected.length && (
+                                <button type="button" className="recall-action" disabled={scheduled} onClick={schedule}>
+                                    {scheduled ? 'Ajouté aux révisions' : 'Ajouter à mes révisions'}
+                                </button>
+                            )}
+                            {!partialFirstVerse && !affected.includes(ayah) && (
+                                <button type="button" disabled={rated.has(ayah)} onClick={confirmRecall}>
+                                    {rated.has(ayah) ? 'Rappel enregistré' : 'Valider ce verset'}
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    reset(from);
+                                    setPanel(null);
+                                }}
+                            >
+                                Recommencer
+                            </button>
+                        </section>
+                    )}
+                </MemorySheet>
+            )}
+
+            {repair && (
+                <MemorySheet
+                    title={copy.correction.titleWord}
+                    onClose={() => {
+                        stopExcerpts();
+                        setRepair(null);
+                        setPanel('review');
+                    }}
+                >
+                    <RecallRepair
+                        key={repair}
+                        surah={chapter.id}
+                        ayah={Number(repair.split(':')[0])}
+                        position={Number(repair.split(':')[1])}
+                        verses={verses}
+                        observation={issues.find(([, issue]) => issue.key === repair)?.[1].label}
+                        beforeStart={stopExcerpts}
+                        onClose={() => {
+                            stopExcerpts();
+                            setRepair(null);
+                            setPanel('review');
+                        }}
+                        onModel={() => {
+                            const [a, w] = repair.split(':').map(Number);
+                            void listen(async () => [
+                                await excerpt(chapter.id, a, verses[a - 1].length, w, w, mushafReciter(edition.reciter).quranComId),
+                            ]);
+                        }}
+                        onMyVoice={repairMarker ? () => void compare(repair, repairMarker, true) : undefined}
+                    />
+                    <button
+                        type="button"
+                        className="memory-cta"
+                        onClick={() => {
+                            const a = Number(repair.split(':')[0]);
+                            stopExcerpts();
+                            setRepair(null);
+                            setPanel(null);
+                            setAyah(a);
+                            setPhase('recite');
+                            void voice.start(chapter.id, a, to, retain, level);
+                        }}
+                    >
+                        {copy.teacherIntro.startNow}
+                    </button>
+                </MemorySheet>
+            )}
+        </div>
+    );
 }
