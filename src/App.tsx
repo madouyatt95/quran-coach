@@ -89,6 +89,8 @@ const VoiceSearchPage = lazy(() => import('./pages/VoiceSearchPage').then(m => (
 
 const ExplorePage = lazy(() => import('./pages/ExplorePage').then(m => ({ default: m.ExplorePage })));
 const HifdhRecallPage = lazy(() => import('./pages/HifdhRecallPage'));
+const HifdhPage = lazy(() => import('./pages/HifdhPage').then(m => ({ default: m.HifdhPage })));
+import { useHifdhInterfaceVersion } from './lib/hifdhVersionPreference';
 const MemorizationTestPage = lazy(() => import('./pages/MemorizationTestPage').then(m => ({ default: m.MemorizationTestPage })));
 
 // Minimal loading fallback
@@ -201,8 +203,9 @@ function AppContent() {
   }, [startSession, endSession]);
 
   const location = useLocation();
+  const [hifdhVersion] = useHifdhInterfaceVersion();
   const isLecturePage = location.pathname === '/read';
-  const isMemoryReader = location.pathname === '/hifdh' || location.pathname === '/hifdh/recall';
+  const isMemoryReader = location.pathname === '/hifdh/recall' || (location.pathname === '/hifdh' && hifdhVersion === 'modern');
   const isFullReader = isLecturePage || isMemoryReader;
   usePrayerLocation(location.pathname === '/' || location.pathname === '/prayers');
   const automaticMosque=useAutomaticMosque(location.pathname === '/' || location.pathname === '/prayers');
@@ -246,7 +249,7 @@ function AppContent() {
             <Route path="/similar-passages" element={<SimilarPassagesPage />} />
             <Route path="/voice-search" element={<VoiceSearchPage />} />
             <Route path="/hifdh/recall" element={<HifdhRecallPage />} />
-            <Route path="/hifdh" element={<HifdhRecallPage/>} />
+            <Route path="/hifdh" element={hifdhVersion === 'classic' ? <HifdhPage /> : <HifdhRecallPage />} />
 
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/prayers/mosquee" element={<MosqueMomentPage />} />

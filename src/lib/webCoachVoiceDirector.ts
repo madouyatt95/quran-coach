@@ -142,12 +142,57 @@ export interface SheikhDirectorSnapshot {
 
 type Listener = (snap: SheikhDirectorSnapshot) => void;
 
+const SILENT_WAV_DATA_URI =
+    'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 class WebCoachVoiceDirector {
-    private audio: HTMLAudioElement | null = null;
+    private sharedAudio: HTMLAudioElement | null = null;
+    private primed = false;
     private raf = 0;
     private runId = 0;
     private listeners = new Set<Listener>();
     private state: SheikhDirectorSnapshot = { speaking: false, mouthOpenness: 0, subtitle: '' };
+
+    private ensureAudio(): HTMLAudioElement {
+        if (!this.sharedAudio) {
+            const el = new Audio();
+            el.preload = 'auto';
+            (el as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+            this.sharedAudio = el;
+        }
+        return this.sharedAudio;
+    }
+
+    /**
+     * Must be called synchronously inside a user tap ("Commencer", mode button, etc.)
+     * so mobile Safari / Chrome PWA unlocks the single reusable HTMLAudioElement for automatic
+     * Sheikh explanations & reciter word pronunciations without ever requiring a speaker tap!
+     */
+    prime() {
+        const el = this.ensureAudio();
+        if (this.primed && !el.error) return;
+        try {
+            el.muted = true;
+            el.src = SILENT_WAV_DATA_URI;
+            const p = el.play();
+            if (p && typeof p.then === 'function') {
+                void p
+                    .then(() => {
+                        el.pause();
+                        el.muted = false;
+                        this.primed = true;
+                    })
+                    .catch(() => {
+                        el.muted = false;
+                    });
+            } else {
+                el.muted = false;
+                this.primed = true;
+            }
+        } catch {
+            el.muted = false;
+        }
+    }
 
     subscribe(fn: Listener) {
         this.listeners.add(fn);
@@ -172,14 +217,14 @@ class WebCoachVoiceDirector {
             cancelAnimationFrame(this.raf);
             this.raf = 0;
         }
-        if (this.audio) {
+        if (this.sharedAudio) {
             try {
-                this.audio.pause();
-                this.audio.src = '';
+                this.sharedAudio.onended = null;
+                this.sharedAudio.onerror = null;
+                this.sharedAudio.pause();
             } catch {
                 // ignore
             }
-            this.audio = null;
         }
         this.emit({ speaking: false, mouthOpenness: 0 });
     }
@@ -190,21 +235,25 @@ class WebCoachVoiceDirector {
                 resolve(false);
                 return;
             }
-            if (this.audio) {
-                try {
-                    this.audio.pause();
-                } catch {
-                    // ignore
-                }
+            const el = this.ensureAudio();
+            try {
+                el.onended = null;
+                el.onerror = null;
+                el.pause();
+                el.muted = false;
+                el.volume = 1;
+                el.src = url;
+                el.currentTime = 0;
+            } catch {
+                // ignore seek errors before metadata
             }
-            const el = new Audio(url);
-            el.preload = 'auto';
-            this.audio = el;
 
             let settled = false;
             const done = (ok: boolean) => {
                 if (settled) return;
                 settled = true;
+                el.onended = null;
+                el.onerror = null;
                 if (this.raf) {
                     cancelAnimationFrame(this.raf);
                     this.raf = 0;
@@ -231,7 +280,6 @@ class WebCoachVoiceDirector {
                 const tick = (now: number) => {
                     if (settled || myRun !== this.runId || el.paused) return;
                     const sec = (now - t0) / 1000;
-                    // Organic speech syllable envelope (smooth 4.2Hz + 7.6Hz harmonic modulation)
                     const syll = 0.50 + 0.32 * Math.sin(sec * 24.5) + 0.18 * Math.sin(sec * 41.0 + 1.1);
                     const open = Math.max(0.08, Math.min(1, syll));
                     this.emit({ speaking: true, mouthOpenness: open });
@@ -244,6 +292,7 @@ class WebCoachVoiceDirector {
             void el
                 .play()
                 .then(() => {
+                    this.primed = true;
                     if (myRun !== this.runId) {
                         el.pause();
                         done(false);

@@ -454,6 +454,14 @@ export function strictMultiWordOmission(
                 if (maxPauseInGap < 350) continue;
 
                 const matchedSkipped = lcsLength(between.map(s => s.id), skippedWordCons);
+                // Mispronunciation guard: if the learner actually pronounced a word of comparable length in this slot
+                // (even with wrong letters after taking a breath), NEVER turn a pronunciation mistake into "Mot oublié"!
+                if (skippedWordCons.length >= 2 && between.length >= skippedWordCons.length - 1 && matchedSkipped >= 1) {
+                    continue;
+                }
+                if (skippedWordCons.length >= 3 && between.length >= skippedWordCons.length) {
+                    continue;
+                }
                 let isOmitted = false;
                 if (skippedWordCons.length === 1) {
                     isOmitted = matchedSkipped === 0 && maxPauseInGap >= 350;

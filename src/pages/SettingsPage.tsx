@@ -23,6 +23,7 @@ import { MUSHAF_RECITERS } from '../lib/quranApi';
 import { Stars, Bell, BellOff, HardDrive, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useHifdhInterfaceVersion } from '../lib/hifdhVersionPreference';
 import './SettingsPage.css';
 
 const isMobile = typeof navigator !== 'undefined' && (
@@ -59,6 +60,7 @@ export function SettingsPage() {
 
     const notif = useNotificationStore();
     const prayerStore = usePrayerStore();
+    const [hifdhVersion, setHifdhVersion] = useHifdhInterfaceVersion();
     const [testSent, setTestSent] = useState(false);
     const [subscribing, setSubscribing] = useState(false);
     const [permDenied, setPermDenied] = useState(false);
@@ -192,6 +194,31 @@ export function SettingsPage() {
                             <p>{APPEARANCES.find(option => option.id === theme)?.description}</p>
                         </div>
                     </details>
+                </div>
+
+                <div className="settings-item">
+                    <div className="settings-item__label">
+                        <span className="settings-item__title">Interface de mémorisation (Hifdh)</span>
+                        <span className="settings-item__description">Choisissez entre le nouveau Mushaf + Sheikh virtuel ou l&apos;ancien Studio Hifdh</span>
+                    </div>
+                    <div className="segment-control">
+                        <button
+                            type="button"
+                            className={`segment-control__btn ${hifdhVersion === 'modern' ? 'active' : ''}`}
+                            onClick={() => setHifdhVersion('modern')}
+                            style={{ whiteSpace: 'nowrap' }}
+                        >
+                            Nouvelle
+                        </button>
+                        <button
+                            type="button"
+                            className={`segment-control__btn ${hifdhVersion === 'classic' ? 'active' : ''}`}
+                            onClick={() => setHifdhVersion('classic')}
+                            style={{ whiteSpace: 'nowrap' }}
+                        >
+                            Ancienne
+                        </button>
+                    </div>
                 </div>
 
                 <div className="settings-item">

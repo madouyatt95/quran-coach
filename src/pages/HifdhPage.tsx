@@ -43,6 +43,7 @@ import type { VerseWords } from '../lib/wordTimings';
 import type { Ayah } from '../types';
 import './HifdhPage.css';
 import { HifdhJourney, type HifdhView } from '../components/Hifdh/HifdhJourney';
+import { setHifdhInterfaceVersion } from '../lib/hifdhVersionPreference';
 
 // Hifdh always uses Mishari Al-Afasy — only reciter with reliable word-by-word timings
 const HIFDH_RECITER = 'ar.alafasy';
@@ -834,8 +835,30 @@ export function HifdhPage() {
 
     return (
         <div className="hifdh-page">
-            <div className="hifdh-page__header-row">
+            <div className="hifdh-page__header-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                 <h1 className="hifdh-page__header">{t('hifdh.title', 'Studio Hifdh')}</h1>
+                <button
+                    type="button"
+                    onClick={() => {
+                        stopPlayback();
+                        void coach.stopCoachListening();
+                        setHifdhInterfaceVersion('modern');
+                    }}
+                    style={{
+                        padding: '7px 12px',
+                        borderRadius: 999,
+                        border: '1px solid rgba(201, 168, 76, 0.45)',
+                        background: 'rgba(201, 168, 76, 0.16)',
+                        color: 'inherit',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        whiteSpace: 'nowrap',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                    }}
+                >
+                    ✨ Nouvelle version
+                </button>
             </div>
 
             {!journeyActive && <nav className="hifdh-view-nav" aria-label="Espaces de mémorisation">{(['session', 'training', 'progress'] as const).map((item, index) => <button key={item} aria-current={view === item ? 'page' : undefined} onClick={() => { stopPlayback(); void coach.stopCoachListening(); setView(item); }}>{['Séance', 'Entraînement', 'Progression'][index]}</button>)}</nav>}
