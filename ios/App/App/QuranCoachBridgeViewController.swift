@@ -1,4 +1,5 @@
 import Capacitor
+import SwiftUI
 import UIKit
 
 final class QuranCoachBridgeViewController: CAPBridgeViewController {
@@ -22,6 +23,7 @@ final class QuranCoachBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(QuranCoachCarPlugin())
         bridge?.registerPluginInstance(SpeechRecognition())
         bridge?.registerPluginInstance(QuranLabVoicePlugin())
+        bridge?.registerPluginInstance(NativeMushafPlugin())
         bridge?.registerPluginInstance(layoutPlugin)
         let args = ProcessInfo.processInfo.arguments
         if let idx = args.firstIndex(of: "-qcStartPath"), idx + 1 < args.count {
@@ -51,6 +53,16 @@ final class QuranCoachBridgeViewController: CAPBridgeViewController {
         super.viewDidAppear(animated)
         isVisible = true
         openPendingWidgetPath()
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-qcOpenTasbih"), presentedViewController == nil {
+            let root = NativeTasbihView(items: [], initialId: "subhanallah", initialCounts: ["subhanallah": 30]) { [weak self] _, _ in
+                self?.dismiss(animated: true)
+            }
+            let hc = UIHostingController(rootView: root)
+            hc.overrideUserInterfaceStyle = .dark
+            hc.modalPresentationStyle = .overFullScreen
+            present(hc, animated: false)
+        }
     }
 
     func openWidgetPath(_ path: String) {

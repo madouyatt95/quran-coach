@@ -4,6 +4,7 @@ import {HomeResume} from '../components/Home/HomeResume';
 import {HomeCustomize,HomeQuickLinks,useHomeShortcuts} from '../components/Home/HomeCustomize';
 import {HomeDialog} from '../components/Home/HomeDialog';
 import {DhikrFocus} from '../components/Home/DhikrFocus';
+import { isNativeMushafAvailable, openNativeTasbih } from '../lib/nativeMushaf';
 import {useHomeClock} from '../components/Home/useHomeClock';
 import {useDhikrCounts} from '../components/Home/useDhikrCounts';
 import {readHomeOrder,HOME_ORDER_KEY,type HomeSection} from '../components/Home/homeExperience';
@@ -149,7 +150,7 @@ function saveUserDhikrs(items: DhikrItem[]) {
 
 // ─── Dhikr Hook ──────────────────────────────────────────
 function useDhikr(now:Date) {
-    const {counts,tap,reset,resetAll,undo,canUndo}=useDhikrCounts(now);
+    const {counts,tap,reset,resetAll,undo,canUndo,syncCounts}=useDhikrCounts(now);
     const [allItems, setAllItems] = useState<DhikrItem[]>(loadUserDhikrs);
 
     useEffect(() => {
@@ -197,7 +198,7 @@ function useDhikr(now:Date) {
     const targetedCount = allItems.filter(d => d.target > 0).length;
     const allTargetedDone = completedCount > 0 && completedCount >= targetedCount;
 
-    return { counts, tap, reset, resetAll, undo, canUndo, getCount, getCountInSeries, completedCount, targetedCount, allTargetedDone, allItems, addCustom, removeDhikr, reorderDhikrs, restoreDefaults };
+    return { counts, tap, reset, resetAll, undo, canUndo, syncCounts, getCount, getCountInSeries, completedCount, targetedCount, allTargetedDone, allItems, addCustom, removeDhikr, reorderDhikrs, restoreDefaults };
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -275,6 +276,30 @@ export function HomePage() {
         }
         return () => document.body.classList.remove('scroll-lock');
     }, [showIslamicCalendar]);
+
+    const openDhikrExperience = useCallback((id: string) => {
+        if (isNativeMushafAvailable()) {
+            void openNativeTasbih({
+                initialId: id,
+                items: dhikr.allItems.map(item => ({
+                    id: item.id,
+                    text: item.text,
+                    textFr: item.textFr,
+                    descFr: item.descFr,
+                    target: item.target,
+                })),
+                counts: dhikr.counts,
+            }).then(res => {
+                if (res && res.counts) {
+                    dhikr.syncCounts(res.counts);
+                }
+            }).catch(() => {
+                setFocusDhikr(id);
+            });
+            return;
+        }
+        setFocusDhikr(id);
+    }, [dhikr]);
 
     const handleTouchStartDhikr = () => {
         if (isEditingDhikr) return;
@@ -431,7 +456,7 @@ dhikr:(<div className="home-dhikr" ref={dhikrSectionRef}>
                                     >
                                         <div
                                             className={`dhikr-card home-dhikr-compact ${isDone ? 'dhikr-card--done' : ''} ${isEditingDhikr ? 'dhikr-card--editing' : ''}`}
-                                            onClick={() => { if (!isEditingDhikr) setFocusDhikr(d.id); }}
+                                            onClick={() => { if (!isEditingDhikr) openDhikrExperience(d.id); }}
                                             onTouchStart={handleTouchStartDhikr}
                                             onTouchEnd={handleTouchEndDhikr}
                                             onTouchMove={handleTouchEndDhikr}
@@ -444,7 +469,7 @@ dhikr:(<div className="home-dhikr" ref={dhikrSectionRef}>
                                                 userSelect: 'none'
                                             } as React.CSSProperties}
                                             role="button"
-                                            onKeyDown={e=>{if(e.target===e.currentTarget && (e.key==='Enter'||e.key===' ')){e.preventDefault();if(!isEditingDhikr)setFocusDhikr(d.id);}}}
+                                            onKeyDown={e=>{if(e.target===e.currentTarget && (e.key==='Enter'||e.key===' ')){e.preventDefault();if(!isEditingDhikr)openDhikrExperience(d.id);}}}
                                             tabIndex={0}
                                         >
                                             {series > 0 && <span className="dhikr-card__series">{series}×</span>}

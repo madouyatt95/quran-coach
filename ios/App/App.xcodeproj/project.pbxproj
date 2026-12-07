@@ -7,6 +7,34 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		62B20C202612070000001034 /* TeacherMushafView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001033 /* TeacherMushafView.swift */; };
+		62B20C202612070000001032 /* TajwidRuleEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001031 /* TajwidRuleEngine.swift */; };
+		62B20C202612070000001030 /* RecitationDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001029 /* RecitationDashboardView.swift */; };
+		62B20C202612070000001028 /* RawTajweedFollower.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001027 /* RawTajweedFollower.swift */; };
+		62B20C202612070000001026 /* QuranCoachBrain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001025 /* QuranCoachBrain.swift */; };
+		62B20C202612070000001024 /* NativeMushafSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001023 /* NativeMushafSupport.swift */; };
+		62B20C202612070000001022 /* NativeMushafPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001021 /* NativeMushafPlugin.swift */; };
+		62B20C202612070000001020 /* MushafThemePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001019 /* MushafThemePalette.swift */; };
+		62B20C202612070000001018 /* MushafPageCurlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001017 /* MushafPageCurlView.swift */; };
+		62B20C202612070000001092 /* VoiceCompareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001091 /* VoiceCompareSheet.swift */; };
+		62B20C202612070000001094 /* WordLongPressSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001093 /* WordLongPressSheet.swift */; };
+		62B20C202612070000001096 /* MushafPersonalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001095 /* MushafPersonalStore.swift */; };
+		62B20C202612070000001098 /* PassageLoopEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001097 /* PassageLoopEngine.swift */; };
+		62B20C20261207000000109A /* DailyGuidedSessionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001099 /* DailyGuidedSessionSheet.swift */; };
+		62B20C20261207000000109C /* DuoCompanionDeckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C20261207000000109B /* DuoCompanionDeckView.swift */; };
+		62B20C20261207000000109E /* Tasbih3DScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C20261207000000109D /* Tasbih3DScene.swift */; };
+		62B20C2026120700000010A0 /* NativeTasbihView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C20261207000000109F /* NativeTasbihView.swift */; };
+		62B20C202612070000001016 /* MushafAppearanceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001015 /* MushafAppearanceSheet.swift */; };
+		62B20C202612070000001014 /* MemorizationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001013 /* MemorizationEngine.swift */; };
+		62B20C202612070000001012 /* HifzStudioViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001011 /* HifzStudioViews.swift */; };
+		62B20C202612070000001010 /* DuoPostureObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001009 /* DuoPostureObserver.swift */; };
+		62B20C202612070000001008 /* DemoModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001007 /* DemoModel.swift */; };
+		62B20C202612070000001006 /* CoachVoiceDirector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001005 /* CoachVoiceDirector.swift */; };
+		62B20C202612070000001004 /* CoachHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001003 /* CoachHistoryStore.swift */; };
+		62B20C202612070000001002 /* BookPageTurnView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000001001 /* BookPageTurnView.swift */; };
+		62B20C202612070000000204 /* TajwidData in Resources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000000203 /* TajwidData */; };
+		62B20C202612070000000202 /* pages in Resources */ = {isa = PBXBuildFile; fileRef = 62B20C202612070000000201 /* pages */; };
+		62B20C202612070000000103 /* QvpKit in Frameworks */ = {isa = PBXBuildFile; productRef = 62B20C202612070000000102 /* QvpKit */; };
 		0FA1B6A7C2EB7D30073785FD /* SpeechRecognitionCapacitor8.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF4BA4C2F04F5DDAD12B0D42 /* SpeechRecognitionCapacitor8.swift */; };
 		19776C437D4D176C374387AC /* QuranCoachCarPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11AE041D80B299DA87DA2DEC /* QuranCoachCarPlugin.swift */; };
 		1B4B6379DA8CFCAA87AD31DA /* QuranCoachWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 63BC5BE66D5422B0BADC3028 /* QuranCoachWidgets.appex */; };
@@ -70,6 +98,33 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		62B20C202612070000001033 /* TeacherMushafView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TeacherMushafView.swift; path = NativeMushaf/TeacherMushafView.swift; sourceTree = "<group>"; };
+		62B20C202612070000001031 /* TajwidRuleEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TajwidRuleEngine.swift; path = NativeMushaf/TajwidRuleEngine.swift; sourceTree = "<group>"; };
+		62B20C202612070000001029 /* RecitationDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RecitationDashboardView.swift; path = NativeMushaf/RecitationDashboardView.swift; sourceTree = "<group>"; };
+		62B20C202612070000001027 /* RawTajweedFollower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RawTajweedFollower.swift; path = NativeMushaf/RawTajweedFollower.swift; sourceTree = "<group>"; };
+		62B20C202612070000001025 /* QuranCoachBrain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = QuranCoachBrain.swift; path = NativeMushaf/QuranCoachBrain.swift; sourceTree = "<group>"; };
+		62B20C202612070000001023 /* NativeMushafSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NativeMushafSupport.swift; path = NativeMushaf/NativeMushafSupport.swift; sourceTree = "<group>"; };
+		62B20C202612070000001021 /* NativeMushafPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NativeMushafPlugin.swift; path = NativeMushaf/NativeMushafPlugin.swift; sourceTree = "<group>"; };
+		62B20C202612070000001019 /* MushafThemePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MushafThemePalette.swift; path = NativeMushaf/MushafThemePalette.swift; sourceTree = "<group>"; };
+		62B20C202612070000001017 /* MushafPageCurlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MushafPageCurlView.swift; path = NativeMushaf/MushafPageCurlView.swift; sourceTree = "<group>"; };
+		62B20C202612070000001091 /* VoiceCompareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VoiceCompareSheet.swift; path = NativeMushaf/VoiceCompareSheet.swift; sourceTree = "<group>"; };
+		62B20C202612070000001093 /* WordLongPressSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WordLongPressSheet.swift; path = NativeMushaf/WordLongPressSheet.swift; sourceTree = "<group>"; };
+		62B20C202612070000001095 /* MushafPersonalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MushafPersonalStore.swift; path = NativeMushaf/MushafPersonalStore.swift; sourceTree = "<group>"; };
+		62B20C202612070000001097 /* PassageLoopEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PassageLoopEngine.swift; path = NativeMushaf/PassageLoopEngine.swift; sourceTree = "<group>"; };
+		62B20C202612070000001099 /* DailyGuidedSessionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DailyGuidedSessionSheet.swift; path = NativeMushaf/DailyGuidedSessionSheet.swift; sourceTree = "<group>"; };
+		62B20C20261207000000109B /* DuoCompanionDeckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DuoCompanionDeckView.swift; path = NativeMushaf/DuoCompanionDeckView.swift; sourceTree = "<group>"; };
+		62B20C20261207000000109D /* Tasbih3DScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Tasbih3DScene.swift; path = NativeMushaf/Tasbih3DScene.swift; sourceTree = "<group>"; };
+		62B20C20261207000000109F /* NativeTasbihView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NativeTasbihView.swift; path = NativeMushaf/NativeTasbihView.swift; sourceTree = "<group>"; };
+		62B20C202612070000001015 /* MushafAppearanceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MushafAppearanceSheet.swift; path = NativeMushaf/MushafAppearanceSheet.swift; sourceTree = "<group>"; };
+		62B20C202612070000001013 /* MemorizationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MemorizationEngine.swift; path = NativeMushaf/MemorizationEngine.swift; sourceTree = "<group>"; };
+		62B20C202612070000001011 /* HifzStudioViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HifzStudioViews.swift; path = NativeMushaf/HifzStudioViews.swift; sourceTree = "<group>"; };
+		62B20C202612070000001009 /* DuoPostureObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DuoPostureObserver.swift; path = NativeMushaf/DuoPostureObserver.swift; sourceTree = "<group>"; };
+		62B20C202612070000001007 /* DemoModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DemoModel.swift; path = NativeMushaf/DemoModel.swift; sourceTree = "<group>"; };
+		62B20C202612070000001005 /* CoachVoiceDirector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CoachVoiceDirector.swift; path = NativeMushaf/CoachVoiceDirector.swift; sourceTree = "<group>"; };
+		62B20C202612070000001003 /* CoachHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CoachHistoryStore.swift; path = NativeMushaf/CoachHistoryStore.swift; sourceTree = "<group>"; };
+		62B20C202612070000001001 /* BookPageTurnView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BookPageTurnView.swift; path = NativeMushaf/BookPageTurnView.swift; sourceTree = "<group>"; };
+		62B20C202612070000000203 /* TajwidData */ = {isa = PBXFileReference; lastKnownFileType = folder; path = TajwidData; sourceTree = "<group>"; };
+		62B20C202612070000000201 /* pages */ = {isa = PBXFileReference; lastKnownFileType = folder; path = pages; sourceTree = "<group>"; };
 		11AE041D80B299DA87DA2DEC /* QuranCoachCarPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuranCoachCarPlugin.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
@@ -106,6 +161,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				51A10B202612040000000103 /* TajweedFormer in Frameworks */,
+				62B20C202612070000000103 /* QvpKit in Frameworks */,
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -183,7 +239,34 @@
 				504EC3131FED79650016851F /* Info.plist */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
+				62B20C202612070000000203 /* TajwidData */,
+				62B20C202612070000000201 /* pages */,
 				51A10B202612040000000104 /* QuranLabVoicePlugin.swift */,
+				62B20C202612070000001033 /* TeacherMushafView.swift */,
+				62B20C202612070000001031 /* TajwidRuleEngine.swift */,
+				62B20C202612070000001029 /* RecitationDashboardView.swift */,
+				62B20C202612070000001027 /* RawTajweedFollower.swift */,
+				62B20C202612070000001025 /* QuranCoachBrain.swift */,
+				62B20C202612070000001023 /* NativeMushafSupport.swift */,
+				62B20C202612070000001021 /* NativeMushafPlugin.swift */,
+				62B20C202612070000001019 /* MushafThemePalette.swift */,
+				62B20C202612070000001017 /* MushafPageCurlView.swift */,
+				62B20C202612070000001091 /* VoiceCompareSheet.swift */,
+				62B20C202612070000001093 /* WordLongPressSheet.swift */,
+				62B20C202612070000001095 /* MushafPersonalStore.swift */,
+				62B20C202612070000001097 /* PassageLoopEngine.swift */,
+				62B20C202612070000001099 /* DailyGuidedSessionSheet.swift */,
+				62B20C20261207000000109B /* DuoCompanionDeckView.swift */,
+				62B20C20261207000000109D /* Tasbih3DScene.swift */,
+				62B20C20261207000000109F /* NativeTasbihView.swift */,
+				62B20C202612070000001015 /* MushafAppearanceSheet.swift */,
+				62B20C202612070000001013 /* MemorizationEngine.swift */,
+				62B20C202612070000001011 /* HifzStudioViews.swift */,
+				62B20C202612070000001009 /* DuoPostureObserver.swift */,
+				62B20C202612070000001007 /* DemoModel.swift */,
+				62B20C202612070000001005 /* CoachVoiceDirector.swift */,
+				62B20C202612070000001003 /* CoachHistoryStore.swift */,
+				62B20C202612070000001001 /* BookPageTurnView.swift */,
 				5D710351AB019B65825A20D1 /* QuranCoachBridgeViewController.swift */,
 				CA2026110200000000000011 /* CarAudioData.swift */,
 				CA2026110200000000000012 /* CarAudioPlayer.swift */,
@@ -249,6 +332,7 @@
 			name = App;
 			packageProductDependencies = (
 				51A10B202612040000000102 /* TajweedFormer */,
+				62B20C202612070000000102 /* QvpKit */,
 				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
 			);
 			productName = App;
@@ -302,6 +386,7 @@
 			);
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
+				62B20C202612070000000101 /* XCLocalSwiftPackageReference "QvpKit" */,
 				51A10B202612040000000101 /* XCRemoteSwiftPackageReference "tajweedformer-apple" */,
 				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
 			);
@@ -327,6 +412,8 @@
 				ADAB00000000000000000001 /* adhan-ahmed-1.caf in Resources */,
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
+				62B20C202612070000000204 /* TajwidData in Resources */,
+				62B20C202612070000000202 /* pages in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
@@ -367,6 +454,31 @@
 				CD3150000000000000000001 /* QuranCoachWidgetData.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				51A10B202612040000000105 /* QuranLabVoicePlugin.swift in Sources */,
+				62B20C202612070000001034 /* TeacherMushafView.swift in Sources */,
+				62B20C202612070000001032 /* TajwidRuleEngine.swift in Sources */,
+				62B20C202612070000001030 /* RecitationDashboardView.swift in Sources */,
+				62B20C202612070000001028 /* RawTajweedFollower.swift in Sources */,
+				62B20C202612070000001026 /* QuranCoachBrain.swift in Sources */,
+				62B20C202612070000001024 /* NativeMushafSupport.swift in Sources */,
+				62B20C202612070000001022 /* NativeMushafPlugin.swift in Sources */,
+				62B20C202612070000001020 /* MushafThemePalette.swift in Sources */,
+				62B20C202612070000001018 /* MushafPageCurlView.swift in Sources */,
+				62B20C202612070000001092 /* VoiceCompareSheet.swift in Sources */,
+				62B20C202612070000001094 /* WordLongPressSheet.swift in Sources */,
+				62B20C202612070000001096 /* MushafPersonalStore.swift in Sources */,
+				62B20C202612070000001098 /* PassageLoopEngine.swift in Sources */,
+				62B20C20261207000000109A /* DailyGuidedSessionSheet.swift in Sources */,
+				62B20C20261207000000109C /* DuoCompanionDeckView.swift in Sources */,
+				62B20C20261207000000109E /* Tasbih3DScene.swift in Sources */,
+				62B20C2026120700000010A0 /* NativeTasbihView.swift in Sources */,
+				62B20C202612070000001016 /* MushafAppearanceSheet.swift in Sources */,
+				62B20C202612070000001014 /* MemorizationEngine.swift in Sources */,
+				62B20C202612070000001012 /* HifzStudioViews.swift in Sources */,
+				62B20C202612070000001010 /* DuoPostureObserver.swift in Sources */,
+				62B20C202612070000001008 /* DemoModel.swift in Sources */,
+				62B20C202612070000001006 /* CoachVoiceDirector.swift in Sources */,
+				62B20C202612070000001004 /* CoachHistoryStore.swift in Sources */,
+				62B20C202612070000001002 /* BookPageTurnView.swift in Sources */,
 				7F901ABCE2CC9B3D524BF040 /* QuranCoachBridgeViewController.swift in Sources */,
 				CA2026110200000000000001 /* CarAudioData.swift in Sources */,
 				CA2026110200000000000002 /* CarAudioPlayer.swift in Sources */,
@@ -704,6 +816,10 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
+		62B20C202612070000000101 /* XCLocalSwiftPackageReference "QvpKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "QvpKit";
+		};
 		D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "CapApp-SPM";
@@ -722,6 +838,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		62B20C202612070000000102 /* QvpKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62B20C202612070000000101 /* XCLocalSwiftPackageReference "QvpKit" */;
+			productName = QvpKit;
+		};
 		4D22ABE82AF431CB00220026 /* CapApp-SPM */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */;

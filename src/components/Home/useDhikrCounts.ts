@@ -4,7 +4,7 @@ import { localDay } from '../../lib/learning';
 
 type Counts = Record<string, number>;
 type State = { day: string; values: Counts; previous: Counts | null };
-type Action = { type: 'tap'; id: string } | { type: 'reset'; id: string } | { type: 'resetAll' } | { type: 'undo' } | { type: 'day'; day: string };
+type Action = { type: 'tap'; id: string } | { type: 'reset'; id: string } | { type: 'resetAll' } | { type: 'undo' } | { type: 'day'; day: string } | { type: 'sync'; values: Counts };
 function read(day: string): Counts {
     try {
         const value = JSON.parse(profileStorage.getItem(`dhikr-v2-${day}`) || '{}');
@@ -13,6 +13,7 @@ function read(day: string): Counts {
 }
 function reducer(state: State, action: Action): State {
     if (action.type === 'day') return { day: action.day, values: read(action.day), previous: null };
+    if (action.type === 'sync') return { ...state, values: { ...action.values }, previous: state.values };
     if (action.type === 'undo') return state.previous ? { ...state, values: state.previous, previous: null } : state;
     const values = action.type === 'resetAll' ? {} : action.type === 'tap'
         ? { ...state.values, [action.id]: (state.values[action.id] || 0) + 1 }
@@ -34,5 +35,6 @@ export function useDhikrCounts(now: Date) {
         resetAll: () => dispatch({ type: 'resetAll' }),
         canUndo: state.previous !== null,
         undo: () => dispatch({ type: 'undo' }),
+        syncCounts: (values: Counts) => dispatch({ type: 'sync', values }),
     };
 }

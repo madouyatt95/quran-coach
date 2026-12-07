@@ -77,6 +77,7 @@ import { CoachSummarySheet } from '../components/Hifdh/CoachSummarySheet';
 import { RecitationDashboardSheet } from '../components/Hifdh/RecitationDashboardSheet';
 import { useCoachSessionStats, type CoachMistake } from '../components/Hifdh/useCoachSessionStats';
 import { useCoachHistoryStore } from '../stores/coachHistoryStore';
+import { isNativeMushafAvailable, openNativeMushaf } from '../lib/nativeMushaf';
 import './HifdhRecallPage.css';
 import './MemoryReader.css';
 
@@ -97,6 +98,40 @@ export default function HifdhRecallPage() {
     const from = bounded(params.get('ayah') ?? (state?.ayah ? String(state.ayah) : null), (!requested && saved?.ayah) || 1, chapter.count);
     const to = Math.max(from, bounded(params.get('end'), Math.min((!requested && saved?.end) || chapter.count, chapter.count), chapter.count));
     const initialWord = bounded(params.get('word'), 1, mushafWordCount(chapter.id, from));
+
+    // On iOS native app: replace the entire web memorization UI with our 100% Native SwiftUI Mushaf & Hifz Suite!
+    const launchedNativeRef = useRef(false);
+    useEffect(() => {
+        if (!isNativeMushafAvailable() || launchedNativeRef.current) return;
+        launchedNativeRef.current = true;
+        void openNativeMushaf({
+            surah: chapter.id,
+            ayah: from,
+            openDashboard: params.get('resume') === 'reviews',
+        })
+            .then(() => {
+                navigate('/', { replace: true });
+            })
+            .catch(() => {
+                launchedNativeRef.current = false;
+            });
+    }, [chapter.id, from, navigate, params]);
+
+    if (isNativeMushafAvailable()) {
+        return (
+            <div style={{ minHeight: '100vh', background: '#f6f1e6', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 }}>
+                <div style={{ fontSize: 16, fontWeight: 700, color: '#6b4f24' }}>Ouverture du Mushaf de Mémorisation…</div>
+                <button
+                    type="button"
+                    onClick={() => void openNativeMushaf({ surah: chapter.id, ayah: from }).then(() => navigate('/', { replace: true }))}
+                    style={{ background: '#6b4f24', color: '#fff', border: 'none', borderRadius: 14, padding: '12px 20px', fontWeight: 700, fontSize: 15 }}
+                >
+                    Ouvrir le Mushaf natif
+                </button>
+            </div>
+        );
+    }
+
     return (
         <Recall
             key={chapter.id + ':' + from + ':' + to + ':' + initialWord}

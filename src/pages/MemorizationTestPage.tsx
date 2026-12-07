@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { isNativeMushafAvailable, openNativeMushaf } from '../lib/nativeMushaf';
 import { fetchSurah, fetchSurahs, getAudioUrl } from '../lib/quranApi';
 import { fetchWordTimings } from '../lib/wordTimings';
 import { tilawaService } from '../lib/tilawa/service';
@@ -14,6 +15,15 @@ import '../components/Learning/Learning.css';
 import './MemorizationTest.css';
 
 export function MemorizationTestPage() {
+  const navigate = useNavigate();
+  const launchedNativeRef = useRef(false);
+  useEffect(() => {
+    if (!isNativeMushafAvailable() || launchedNativeRef.current) return;
+    launchedNativeRef.current = true;
+    void openNativeMushaf({ openIkhtibar: true })
+      .then(() => navigate('/', { replace: true }))
+      .catch(() => { launchedNativeRef.current = false; });
+  }, [navigate]);
   const {knownSurahs,setKnown,save,history} = useMemorizationTestStore();
   const {surahs,setSurahs} = useQuranStore();
   const [filter,setFilter] = useState('');
