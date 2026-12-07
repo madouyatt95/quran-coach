@@ -267,14 +267,15 @@ export function strictMultiWordOmission(
     const ok = (sound?: HeardSound, min = .82) => (sound?.confidence ?? 0) >= min;
     const anchorMatchesAt = (anchor: readonly number[], at: number) => {
         if (at < 0 || at + anchor.length > heard.length) return false;
-        const minSingle = anchor.length >= 3 ? .52 : .65;
+        const minSingle = anchor.length >= 3 ? .55 : .78;
+        const minAvg = anchor.length >= 3 ? .68 : .84;
         let sum = 0;
         for (let k = 0; k < anchor.length; k++) {
             const s = heard[at + k];
             if (!s || s.id !== anchor[k] || !ok(s, minSingle)) return false;
             sum += s.confidence ?? 0;
         }
-        return sum / anchor.length >= .65;
+        return sum / anchor.length >= minAvg;
     };
 
     // Word start indices in `phonemes` (1-based word -> phoneme index)
@@ -366,13 +367,13 @@ export function strictMultiWordOmission(
                     const betweenIds = heard.slice(baseGap, gapAt).map(s => s.id);
                     const matchedSkipped = lcsLength(betweenIds, skippedWordCons);
                     const gapMs = gapAt > 0 ? heard[gapAt].firstMs - heard[gapAt - 1].lastMs : 0;
-                    // Guard against false positives when the word was actually finished (e.g. dropped leading hamza)
-                    if (matchedSkipped >= skippedWordCons.length) continue;
-                    if (skippedWordCons[0] === 2 && matchedSkipped >= skippedWordCons.length - 1) continue;
-                    if (skippedWordCons.length >= 3 && matchedSkipped >= skippedWordCons.length - 1) continue;
-                    if (skippedWordCons.length === 2 && matchedSkipped >= 1 && gapMs < 350) continue;
-                    // For a short 2-consonant anchor at verse end, require a real hesitation gap (>= 220ms)
-                    if (anchorLen < 3 && gapMs < 220) continue;
+                    // Mispronunciation guard: if the user actually spoke consonants occupying this word's slot
+                    // (even with 1-2 mispronounced letters!), NEVER convert a pronunciation mistake into "Mot oublié"!
+                    if (skippedWordCons.length >= 2 && betweenIds.length >= skippedWordCons.length - 1) continue;
+                    if (matchedSkipped >= Math.ceil(skippedWordCons.length * 0.5)) continue;
+                    if (skippedWordCons.length === 2 && matchedSkipped >= 1 && gapMs < 380) continue;
+                    // For a short 2-consonant anchor at verse end, require a real hesitation gap (>= 260ms)
+                    if (anchorLen < 3 && gapMs < 260) continue;
                 }
 
                 if (anchorMatchesAt(anchor, gapAt)) {

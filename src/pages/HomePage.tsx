@@ -3,7 +3,7 @@ import {ProfileWelcome} from '../components/HouseholdProfiles';
 import {HomeResume} from '../components/Home/HomeResume';
 import {HomeCustomize,HomeQuickLinks,useHomeShortcuts} from '../components/Home/HomeCustomize';
 import {HomeDialog} from '../components/Home/HomeDialog';
-import {DhikrFocus} from '../components/Home/DhikrFocus';
+import { Tasbih3DModal } from '../components/Home/Tasbih3DModal';
 import { isNativeMushafAvailable, openNativeTasbih } from '../lib/nativeMushaf';
 import {useHomeClock} from '../components/Home/useHomeClock';
 import {useDhikrCounts} from '../components/Home/useDhikrCounts';
@@ -576,7 +576,19 @@ quick:<HomeQuickLinks favorites={shortcuts.favorites} onEdit={()=>setShowCustomi
 
             {showHadith&&<HomeDialog title="Hadith du jour" wide onClose={()=>setShowHadith(false)}><div className="home-hadith-reading" style={{'--home-reading-size':`${hadithSize}px`} as React.CSSProperties}><div className="home-font-choices" role="group" aria-label="Taille du texte du hadith">{[16,18,22].map(size=><button key={size} aria-pressed={hadithSize===size} onClick={()=>setHadithSize(size)}>{size===16?'Normal':size===18?'Grand':'Très grand'}</button>)}</div><p lang="ar" dir="rtl" className="home-hadith-reading-ar">{formatDivineNames(hadith.textAr)}</p><section className="home-hadith-reading-phonetic"><strong>{hadith.textPhonetic ? 'Phonétique' : 'Translittération indicative'}</strong><p lang="fr-Latn">{hadith.textPhonetic || getHadithPhonetic(hadith.textAr)}</p></section><p lang="fr">{formatDivineNames(hadith.textFr)}</p><section className="home-hadith-reference"><h3>Référence</h3><p>{hadith.source} · Rapporté par {hadith.narrator}</p><ReligiousReference kind="Hadith" source={hadith.source} sourceUrl={hadith.sourceUrl}/><Link to="/hadiths">Parcourir les hadiths →</Link></section></div></HomeDialog>}
             {showCustomize&&<HomeCustomize order={sectionOrder} onOrder={saveOrder} favorites={shortcuts.favorites} onFavorites={shortcuts.save} onClose={()=>setShowCustomize(false)}/>}
-            {focusedItem&&<DhikrFocus item={focusedItem} count={dhikr.getCount(focusedItem.id)} index={focusedIndex} total={dhikr.allItems.length} onTap={()=>dhikr.tap(focusedItem.id)} onMove={delta=>{const next=dhikr.allItems[focusedIndex+delta];if(next)setFocusDhikr(next.id);}} onUndo={dhikr.undo} canUndo={dhikr.canUndo} onClose={()=>setFocusDhikr(null)}/>}
+            {focusedItem&&(
+                <Tasbih3DModal
+                    items={dhikr.allItems}
+                    activeId={focusedItem.id}
+                    counts={dhikr.counts}
+                    onSelectId={id=>setFocusDhikr(id)}
+                    onTapId={id=>dhikr.tap(id)}
+                    onResetId={id=>dhikr.reset(id)}
+                    onUndo={dhikr.undo}
+                    canUndo={dhikr.canUndo}
+                    onClose={()=>setFocusDhikr(null)}
+                />
+            )}
             {showAddDuaa && (
                 <div className="duaa-modal-overlay" onClick={() => setShowAddDuaa(false)}>
                     <div className="duaa-modal" onClick={e => e.stopPropagation()}>

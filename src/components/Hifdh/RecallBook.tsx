@@ -10,7 +10,7 @@ import {readerPageScale,readerShowsSpread,READER_BASE_ZOOM,READER_PAPER_WIDTH} f
 import type {ReturnTypeOfLayout} from '../Pupitre/Pupitre';
 import '../Mushaf/InteractiveTajweed/InteractiveTajweedPage.css';
 
-export function RecallBook({surah,ayah,state,layout,onVerse,onHint,busy,onStudy,onNavigate,onSpread,onListenWords,onPlayFromWord,onSelectStart,activeWord,practiceVerse,practiceWord}:{
+export function RecallBook({surah,ayah,state,layout,onVerse,onHint,busy,onStudy,onNavigate,onSpread,onListenWords,onPlayFromWord,onSelectStart,activeWord,practiceVerse,practiceWord,autoZoom}:{
     surah:number;ayah:number;state:(w:MushafWord)=>PageWordState;busy:boolean;onVerse:(a:number)=>void;
     layout:ReturnTypeOfLayout;
     onHint:(a:number,w:number)=>void;onStudy:()=>Promise<void>;onNavigate:(s:number,a:number)=>void;onSpread:(v:boolean)=>void;
@@ -20,6 +20,7 @@ export function RecallBook({surah,ayah,state,layout,onVerse,onHint,busy,onStudy,
     activeWord: string | null;
     practiceVerse: string | null;
     practiceWord: number;
+    autoZoom?: number;
 }){
     const page=pageForVerse(surah,ayah)||1, box=useRef<HTMLDivElement>(null),gesture=useRef<{x:number;y:number}|null>(null);
     const [size,setSize]=useState({width:0,height:0});
@@ -40,6 +41,18 @@ export function RecallBook({surah,ayah,state,layout,onVerse,onHint,busy,onStudy,
     const paperInset=Math.max(0,paperWidth+gutter-size.width)/(2*scale);
     const reflowWidth=Math.max(260,Math.floor((size.width-(double?gutter:0)-12)/(double?2:1)));
     useEffect(()=>{zoomRef.current=reflowZoom;},[reflowZoom]);
+    const prevAutoZoomRef = useRef<number | undefined>(undefined);
+    useEffect(()=>{
+        const prev = prevAutoZoomRef.current;
+        prevAutoZoomRef.current = autoZoom;
+        if (autoZoom && autoZoom > 1) {
+            zoomRef.current = autoZoom;
+            setReflowZoom(autoZoom);
+        } else if (prev && prev > 1 && (!autoZoom || autoZoom <= 1)) {
+            zoomRef.current = 1;
+            setReflowZoom(1);
+        }
+    },[autoZoom]);
     useEffect(()=>{
         const el=box.current;
         if (!el) return;

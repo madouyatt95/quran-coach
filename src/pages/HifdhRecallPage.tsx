@@ -62,7 +62,6 @@ import { Pupitre, PupitreBottom, PupitreTop } from '../components/Pupitre/Pupitr
 import { useRecallListener } from '../components/Hifdh/useRecallListener';
 import { applyEvidence, emptyEvidence } from '../components/Hifdh/recallEvidence';
 import { nextRecallPrompt, reachedRecallEnd } from '../components/Hifdh/recallCourse';
-import { estimateCoachSpeech, speechForClip } from '../components/Hifdh/coachSpeech';
 import { useHifdhJourneyStore } from '../stores/hifdhJourneyStore';
 import { useSRSStore } from '../stores/srsStore';
 import chapters from '../lib/interactiveMushaf/chapters.json';
@@ -75,6 +74,14 @@ import { ActiveRecitationBar } from '../components/Hifdh/ActiveRecitationBar';
 import { CoachCorrectionSheet, type CorrectionTurnPhase } from '../components/Hifdh/CoachCorrectionSheet';
 import { CoachSummarySheet } from '../components/Hifdh/CoachSummarySheet';
 import { RecitationDashboardSheet } from '../components/Hifdh/RecitationDashboardSheet';
+import { WebSheikhStage } from '../components/Hifdh/WebSheikhStage';
+import { WordLoopDock, type WordLoopRange } from '../components/Hifdh/WordLoopDock';
+import {
+    readStoredCoachStyle,
+    saveStoredCoachStyle,
+    webCoachDirector,
+    type WebCoachStyle,
+} from '../lib/webCoachVoiceDirector';
 import { useCoachSessionStats, type CoachMistake } from '../components/Hifdh/useCoachSessionStats';
 import { useCoachHistoryStore } from '../stores/coachHistoryStore';
 import { isNativeMushafAvailable, openNativeMushaf } from '../lib/nativeMushaf';
@@ -218,6 +225,13 @@ function Recall({
     const [modeMenuOpen, setModeMenuOpen] = useState(false);
     const [showTeacherIntro, setShowTeacherIntro] = useState(opensCoach);
     const [launchNonce, setLaunchNonce] = useState(0);
+    const [coachStyle, setCoachStyleState] = useState<WebCoachStyle>(readStoredCoachStyle);
+    const [wordLoop, setWordLoop] = useState<WordLoopRange | null>(null);
+    const [loopActiveWordKey, setLoopActiveWordKey] = useState<string | null>(null);
+    const updateCoachStyle = (next: WebCoachStyle) => {
+        setCoachStyleState(next);
+        saveStoredCoachStyle(next);
+    };
     const autoStartTeacherRef = useRef(opensCoach || opensTrack || opensHifdh || opensExam);
 
     const [panel, setPanel] = useState<null | Panel>(initialMode === 'record' ? 'library' : showReviews ? 'revisions' : null);
@@ -719,6 +733,7 @@ function Recall({
 
     function closePronunciation(finalize = false) {
         autoStartTeacherRef.current = false;
+        webCoachDirector.stop();
         void pronunciationPractice.cancel();
         stopExcerpts();
         if (finalize) {
@@ -782,7 +797,7 @@ function Recall({
             masked: chosen && (hiddenExam || memoryMask),
             current: pronunciation ? !finding && (livePosition ? followsVoice : pronunciationMatch) : chosen && lexicalMatch,
             reciting: pronunciation ? followsVoice : voice.status === 'listening' && chosen && lexicalMatch,
-            playing: w.kind === 'word' && w.key === narration.activeWord,
+            playing: w.kind === 'word' && (w.key === narration.activeWord || w.key === loopActiveWordKey),
             pronunciationFinding: !!finding && pronunciationMatch,
             recitationStart: (awaitingStart || phase === 'ready' || (pronunciation && pronunciationPractice.status === 'listening' && !pronunciationPractice.matchedWord && !finding)) && w.kind === 'word'
                 ? s === chapter.id && a === ayah && w.position === (pronunciation && pronunciationPractice.status === 'listening' ? Math.max(1, printedVoicePosition) : startWord)
@@ -1090,37 +1105,26 @@ function Recall({
         void listen(() => [oneVerse(ayah)]);
     }
 
-    function listenPronunciation(targetFinding?: PracticeFinding, scope: CoachExample = 'word') {
+    function listenPronunciation(targetFinding?: PracticeFinding, _scope: CoachExample = 'word', isRetry = false) {
         if (!targetFinding) return listen(() => [oneVerse(ayah)]);
         const verseKey = chapter.id + ':' + ayah;
         const target = pronunciationPractice.matchesPrint ? targetFinding.word : printedRecallWord(verseKey, targetFinding.word);
         if (target < 1 || target > printedCount) return Promise.resolve(false);
-        const first = scope === 'context' ? Math.max(1, target - 1) : target;
-        const last = scope === 'context' ? Math.min(printedCount, target + 1) : target;
-        return listen(signal => {
-            const prepared = new Map<number, Promise<RecallClip>>();
-            async function loadWord(position: number): Promise<RecallClip> {
-                const url = quranWordAudioUrl(verseKey, position);
-                if (!url) throw Error('Prononciation indisponible.');
-                const [word] = recognitionRange(verseKey, position);
-                const clip = { url, from: 0, label: 'Prononciation du mot', verseKey };
-                if (!edition.coachPortrait) return clip;
-                const units = await pronunciationPractice.examplePhones(ayah, position);
-                const analyzeSpeech = (current: AbortSignal) => speechForClip(url, units, word, pronunciationPractice.measureExample, current);
-                return scope === 'word'
-                    ? { ...clip, speech: estimateCoachSpeech(units, word), analyzeSpeech }
-                    : { ...clip, speech: await analyzeSpeech(signal) };
-            }
-            return Array.from({ length: last - first + 1 }, (_, index) => async () => {
-                const position = first + index;
-                const clip = await (prepared.get(position) ?? loadWord(position));
-                if (position < last && edition.coachPortrait) {
-                    const ahead = loadWord(position + 1);
-                    void ahead.catch(() => undefined);
-                    prepared.set(position + 1, ahead);
-                }
-                return clip;
-            });
+        const [firstW, lastW] = pronunciationPractice.matchesPrint
+            ? recognitionRange(verseKey, targetFinding.word)
+            : [target, target];
+        const wordText = words.slice(Math.max(0, firstW - 1), lastW).join(' ') || words[target - 1] || '';
+        stopExcerpts();
+        return webCoachDirector.guideCorrection({
+            finding: targetFinding,
+            surah: chapter.id,
+            ayah,
+            wordPosition: target,
+            wordText,
+            reciterId: edition.reciter,
+            lang,
+            isRetry,
+            speakExplanation: coachStyle === 'sheikh',
         });
     }
 
@@ -1162,17 +1166,8 @@ function Recall({
     }
 
     function listenWords(surah: number, verse: number, first: number, last: number, count: number) {
-        const currentPassage = surah === chapter.id && verse >= from && verse <= to;
-        void listen(
-            async () => [
-                {
-                    ...await excerpt(surah, verse, count, first, last, mushafReciter(edition.reciter).quranComId),
-                    ayah: currentPassage ? verse : undefined,
-                },
-            ],
-            'Fin de la plage de mots',
-            preferences,
-        );
+        stopExcerpts();
+        setWordLoop({ surah, ayah: verse, first, last, wordCount: count });
     }
 
     function listenFromWord(surah: number, verse: number, position: number) {
@@ -1228,7 +1223,18 @@ function Recall({
 
     function beginFromDock() {
         setPanel(null);
+        setWordLoop(null);
         setShowTeacherIntro(false);
+        webCoachDirector.stop();
+        if (coachStyle === 'sheikh' && !finding) {
+            webCoachDirector.setSubtitle(
+                lang === 'ar'
+                    ? 'بسم الله، ابدأ التلاوة...'
+                    : lang === 'en'
+                        ? 'Bismillah, begin reciting…'
+                        : 'Bismillah, commence à réciter…',
+            );
+        }
         if (!sessionStats.hasActiveSession() && qlMode) {
             sessionStats.beginSession(qlMode, chapter.id, ayah);
         }
@@ -1355,6 +1361,11 @@ function Recall({
         </div>
     );
 
+    const showingSheikhStage = coachStyle === 'sheikh' && pronunciation && (recording || showingCorrection) && !panel && !showingSummary;
+    const sheikhFindingWord = finding
+        ? words.slice(Math.max(0, firstFindingToken - 1), lastFindingToken).join(' ')
+        : '';
+
     const glassOverlay = (
         <>
             {showingTeacherIntro && (
@@ -1364,6 +1375,9 @@ function Recall({
                     copy={copy}
                     surahName={surahDisplayName}
                     ayah={ayah}
+                    coachStyle={coachStyle}
+                    onChangeCoachStyle={updateCoachStyle}
+                    onChangeLang={setLang}
                     status={practiceStatus === 'idle' || practiceStatus === 'preparing' || practiceStatus === 'ready' || practiceStatus === 'opening' || practiceStatus === 'error' ? practiceStatus : 'preparing'}
                     preparationText={pronunciationPractice.preparation}
                     errorText={pronunciationPractice.error}
@@ -1380,7 +1394,7 @@ function Recall({
                 />
             )}
 
-            {showingCorrection && finding && (
+            {showingCorrection && finding && coachStyle !== 'sheikh' && (
                 <CoachCorrectionSheet
                     lang={lang}
                     dir={dir}
@@ -1529,6 +1543,32 @@ function Recall({
                         </div>
                     </header>
 
+                    {/* Virtual Sheikh Stage (with live lip-sync, spoken FR/EN/AR explanations & compact correction bar!) */}
+                    {showingSheikhStage && (
+                        <WebSheikhStage
+                            lang={lang}
+                            onChangeLang={setLang}
+                            finding={showingCorrection ? finding : null}
+                            wordText={sheikhFindingWord}
+                            userClipUrl={pronunciationPractice.correction?.clipUrl}
+                            canRetry={turnPhase === 'retry' || turnPhase === 'silent'}
+                            onCompare={() => {
+                                const url = pronunciationPractice.correction?.clipUrl;
+                                if (!url) {
+                                    void pronunciationControls.replay();
+                                    return;
+                                }
+                                const audio = new Audio(url);
+                                audio.onended = () => void pronunciationControls.replay();
+                                audio.onerror = () => void pronunciationControls.replay();
+                                void audio.play().catch(() => void pronunciationControls.replay());
+                            }}
+                            onReplay={() => void pronunciationControls.replay()}
+                            onRetry={beginFromDock}
+                            onSkip={handleSkipCorrection}
+                        />
+                    )}
+
                     {/* Full-bleed interactive Mushaf */}
                     <RecallBook
                         surah={chapter.id}
@@ -1549,9 +1589,10 @@ function Recall({
                         onListenWords={listenWords}
                         onPlayFromWord={listenFromWord}
                         onSelectStart={selectRecitationStart}
-                        activeWord={narration.activeWord}
+                        activeWord={loopActiveWordKey ?? narration.activeWord}
                         practiceVerse={pronunciation ? chapter.id + ':' + visibleAyah : chapter.id + ':' + ayah}
                         practiceWord={awaitingStart ? startWord : livePosition?.word ?? printedVoicePosition}
+                        autoZoom={showingSheikhStage ? 1.58 : undefined}
                     />
                 </PupitreTop>
 
@@ -1574,7 +1615,7 @@ function Recall({
                         )}
 
                         {/* Active listening pill OR idle capsule bar (navigation strip in desk/book) */}
-                        {showingActiveBar ? (
+                        {showingActiveBar || (showingSheikhStage && showingCorrection) ? (
                             <ActiveRecitationBar
                                 lang={lang}
                                 dir={dir}
@@ -2222,6 +2263,17 @@ function Recall({
                         {copy.teacherIntro.startNow}
                     </button>
                 </MemorySheet>
+            )}
+            {wordLoop && !recording && (
+                <WordLoopDock
+                    range={wordLoop}
+                    reciterId={edition.reciter}
+                    onActiveWordKey={setLoopActiveWordKey}
+                    onClose={() => {
+                        setLoopActiveWordKey(null);
+                        setWordLoop(null);
+                    }}
+                />
             )}
         </div>
     );

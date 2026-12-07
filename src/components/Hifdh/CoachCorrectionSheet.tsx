@@ -10,9 +10,9 @@ import {
     XCircle,
 } from 'lucide-react';
 import type { PracticeFinding } from './pronunciationFeedback';
+import { detailedFindingExplanation } from '../../lib/webCoachVoiceDirector';
 import {
     formatNum,
-    localizedFindingLabel,
     localizedFindingTitle,
     type MemoryCopy,
     type MemoryLang,
@@ -103,21 +103,15 @@ export function CoachCorrectionSheet({
     const showsVerseEnd = contextEnd >= words.length;
 
     const headerTitle = localizedFindingTitle(finding, lang);
-    const errorCategory = localizedFindingLabel(finding, lang);
 
-    // Tajwid-specific detail strings (e.g. Qalqala — not pronounced (0 of 1 counts), Madd — 2 of 4 counts)
-    let tajwidSubline = errorCategory;
+    // Tajwid count badge (e.g. 2/4 counts, 1/1 Qalqala)
     let tajwidCountLabel = '';
     if (finding.kind === 'qalqalah') {
-        tajwidSubline = copy.correction.qalqalahNotPronounced(formatNum(1, lang));
         tajwidCountLabel = copy.correction.qalqalahCount(formatNum(1, lang));
     } else if (finding.kind === 'madd') {
         const expectedCount = finding.counts?.length ? finding.counts[0] : 4;
         const heardCount = finding.heard ?? 0;
-        tajwidSubline = copy.correction.maddDuration(formatNum(heardCount, lang), formatNum(expectedCount, lang));
         tajwidCountLabel = copy.correction.maddCount(formatNum(heardCount, lang), formatNum(expectedCount, lang));
-    } else if (finding.kind === 'shadda') {
-        tajwidSubline = copy.correction.shaddaWeak;
     }
 
     const promptText =
@@ -199,7 +193,7 @@ export function CoachCorrectionSheet({
                     <span className="ql-diag-ayah">{copy.correction.ayahBadge(formatNum(ayah, lang))}</span>
                 </div>
 
-                <p className="ql-diag-subtitle">{isTajwid ? tajwidSubline : errorCategory}</p>
+                <p className="ql-diag-subtitle">{detailedFindingExplanation(finding, expectedWord, lang)}</p>
 
                 {finding.kind !== 'word' && !isTajwid && (targetGlyph || observedGlyph) && (
                     <div className="ql-diag-compare">

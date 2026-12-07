@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Bookmark,Pause,Play,Share2,Volume2} from 'lucide-react';
+import {Bookmark,Pause,Play,Repeat,Share2,Volume2} from 'lucide-react';
 import {MemorySheet} from './MemorySheet';
 import {memoryPaperTheme,useMemoryEdition} from './memoryEdition';
 import {CHAPTERS,pageForVerse,type MushafWord} from '../../lib/interactiveMushaf/model';
@@ -66,17 +66,17 @@ export function MemoryWordSheet({verse,initial,close,start,onListenWords}:{
         </>}
         {tab==='word'&&wordStrip}
         {selecting&&<div className="memory-sheet-actions">
-            <button type="button" onClick={()=>chooseStart(null)}>Annuler la sélection</button>
+            <button type="button" onClick={()=>chooseStart(null)}>Annuler</button>
             <button type="button" onClick={()=>{audio.current?.pause();close();onListenWords(s,a,rangeFirst,rangeEnd,verse.length);}}>
-                <Play/> {rangeFirst===rangeEnd?'Écouter le mot '+rangeFirst:'Écouter les mots '+rangeFirst+' à '+rangeEnd}
+                <Repeat/> {rangeFirst===rangeEnd?'Boucle mot '+rangeFirst:'Boucle mots '+rangeFirst+' → '+rangeEnd}
             </button>
         </div>}
     </>}>
         <audio ref={audio} onEnded={()=>setPlaying('')} onError={()=>{setPlaying('');notify('Audio indisponible.');}}/>
-        {selecting&&<p role="status">Le mot {rangeStart} est ton point de départ. Touche un autre mot dans la liste pour délimiter l’extrait.</p>}
+        {selecting&&<p role="status">Mot {rangeStart} sélectionné comme début. Touche le mot de fin dans la barre ci-dessus pour lancer la boucle mot-à-mot (vitesse 0,5×–1,5×, répétitions, Écoute → Répète).</p>}
         {tab==='word'&&!selecting&&<><div className="memory-word-detail"><button aria-label="Écouter la prononciation du mot" disabled={!word.audio} onClick={()=>play(word.audio,'word')}>{playing==='word'?<Pause/>:<Volume2/>}</button><div><b lang="ar" dir="rtl">{word.tajweedSegments.map((seg,i)=><span key={i} style={{color:fallbackRuleColor(seg.rule,paper)}}>{seg.text}</span>)}</b><small>{word.transliteration}</small></div><p>{word.french||'Sens non renseigné pour ce mot.'}</p></div>
         {word.rules.filter(r=>RULES[r]).map(r=><div className="memory-rule-row" key={r}><b>{RULES[r]}</b><button onClick={()=>{change('memorisation',{colors:true,onlyRule:r});close();}}>Travailler uniquement cette règle</button></div>)}
-        <button type="button" onClick={()=>{audio.current?.pause();setPlaying('');chooseStart(word.position);}}>Sélectionner une plage de mots</button>
+        <button type="button" onClick={()=>{audio.current?.pause();setPlaying('');chooseStart(word.position);}}>Boucle mot-à-mot (0,5×–1,5× · répétitions)</button>
         <WordMorphology key={word.key} word={word}/>
         </>}
         {tab==='tafsir'&&<><VerseTafsir surah={s} ayah={a} initiallyOpen/><button onClick={()=>setTranslation(!translation)}>Traduction française du verset</button>{translation&&<TranslationRibbon surah={s} ayah={a} expanded onExpanded={setTranslation}/>}</>}

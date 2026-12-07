@@ -1,5 +1,6 @@
-import { GraduationCap, Lightbulb, Loader2, Mic, RotateCcw, X } from 'lucide-react';
+import { GraduationCap, Lightbulb, Loader2, Mic, RotateCcw, UserRound, X } from 'lucide-react';
 import { formatNum, type MemoryCopy, type MemoryLang } from './memorizationI18n';
+import type { WebCoachStyle } from '../../lib/webCoachVoiceDirector';
 
 interface TeacherIntroSheetProps {
     lang: MemoryLang;
@@ -7,6 +8,9 @@ interface TeacherIntroSheetProps {
     copy: MemoryCopy;
     surahName: string;
     ayah: number;
+    coachStyle: WebCoachStyle;
+    onChangeCoachStyle: (style: WebCoachStyle) => void;
+    onChangeLang?: (lang: MemoryLang) => void;
     status: 'idle' | 'preparing' | 'ready' | 'opening' | 'error';
     preparationText: string;
     errorText: string;
@@ -21,6 +25,9 @@ export function TeacherIntroSheet({
     copy,
     surahName,
     ayah,
+    coachStyle,
+    onChangeCoachStyle,
+    onChangeLang,
     status,
     preparationText,
     errorText,
@@ -59,16 +66,142 @@ export function TeacherIntroSheet({
             </button>
 
             <header className="ql-teacher-intro-head">
-                <span className="ql-teacher-cap" aria-hidden="true">
-                    <GraduationCap size={28} strokeWidth={2.1} />
-                </span>
-                <h2>{copy.teacherIntro.title}</h2>
+                {coachStyle === 'sheikh' ? (
+                    <img
+                        src="/coach-assets/sheikh_rest.jpg"
+                        alt="Sheikh virtuel"
+                        style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: '50%',
+                            objectFit: 'cover',
+                            objectPosition: 'center top',
+                            border: '2px solid rgba(212, 175, 55, 0.55)',
+                            flexShrink: 0,
+                        }}
+                    />
+                ) : (
+                    <span className="ql-teacher-cap" aria-hidden="true">
+                        <GraduationCap size={28} strokeWidth={2.1} />
+                    </span>
+                )}
+                <h2>{coachStyle === 'sheikh' ? 'Sheikh virtuel' : copy.teacherIntro.title}</h2>
             </header>
+
+            {/* Style selector: Sheikh virtuel (with voice feedback & auto-zoom) vs Classique */}
+            <div
+                style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    justifyContent: 'space-between',
+                    margin: '8px 0 10px',
+                    flexWrap: 'nowrap',
+                }}
+            >
+                <div
+                    role="group"
+                    aria-label="Style du coach"
+                    style={{
+                        display: 'inline-flex',
+                        flex: 1,
+                        padding: 3,
+                        borderRadius: 999,
+                        background: 'rgba(107, 79, 36, 0.12)',
+                        gap: 3,
+                    }}
+                >
+                    <button
+                        type="button"
+                        onClick={() => onChangeCoachStyle('sheikh')}
+                        style={{
+                            flex: 1,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 5,
+                            padding: '7px 10px',
+                            borderRadius: 999,
+                            border: 'none',
+                            whiteSpace: 'nowrap',
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            background: coachStyle === 'sheikh' ? '#6b4f24' : 'transparent',
+                            color: coachStyle === 'sheikh' ? '#fff' : 'inherit',
+                        }}
+                    >
+                        <UserRound size={14} />
+                        <span>Sheikh virtuel</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => onChangeCoachStyle('classic')}
+                        style={{
+                            flex: 1,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 5,
+                            padding: '7px 10px',
+                            borderRadius: 999,
+                            border: 'none',
+                            whiteSpace: 'nowrap',
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            background: coachStyle === 'classic' ? '#6b4f24' : 'transparent',
+                            color: coachStyle === 'classic' ? '#fff' : 'inherit',
+                        }}
+                    >
+                        <GraduationCap size={14} />
+                        <span>Classique</span>
+                    </button>
+                </div>
+
+                {coachStyle === 'sheikh' && onChangeLang && (
+                    <div
+                        role="group"
+                        aria-label="Langue du Sheikh"
+                        style={{
+                            display: 'inline-flex',
+                            padding: 3,
+                            borderRadius: 999,
+                            background: 'rgba(107, 79, 36, 0.12)',
+                            gap: 2,
+                            flexShrink: 0,
+                        }}
+                    >
+                        {(['fr', 'en', 'ar'] as const).map(code => (
+                            <button
+                                key={code}
+                                type="button"
+                                onClick={() => onChangeLang(code)}
+                                style={{
+                                    border: 'none',
+                                    borderRadius: 999,
+                                    padding: '6px 8px',
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    whiteSpace: 'nowrap',
+                                    cursor: 'pointer',
+                                    background: lang === code ? '#178a47' : 'transparent',
+                                    color: lang === code ? '#fff' : 'inherit',
+                                }}
+                            >
+                                {code.toUpperCase()}
+                            </button>
+                        ))}
+                    </div>
+                )}
+            </div>
 
             <div className="ql-teacher-info-card">
                 <p>
                     <Lightbulb size={16} className="ql-inline-bulb" aria-hidden="true" />{' '}
-                    {copy.teacherIntro.description}
+                    {coachStyle === 'sheikh'
+                        ? 'Le Sheikh zoome automatiquement le Mushaf, t’explique à voix haute chaque erreur et te fait réécouter le mot exact avant de répéter.'
+                        : copy.teacherIntro.description}
                 </p>
             </div>
 

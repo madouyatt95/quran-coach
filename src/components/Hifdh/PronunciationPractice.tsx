@@ -30,7 +30,7 @@ export function coachTargetWord({surah,ayah,words,matchesPrint,finding}:{
 
 export function usePronunciationControls({ practice, enabled, startWord, finding, playModel, stopModel, primeModel, onWord }: {
     practice: Practice; enabled: boolean; startWord: number; finding?: PracticeFinding;
-    playModel: (finding?: PracticeFinding, example?: CoachExample) => Promise<boolean | undefined>;
+    playModel: (finding?: PracticeFinding, example?: CoachExample, isRetry?: boolean) => Promise<boolean | undefined>;
     stopModel: () => void; primeModel: () => void; onWord: (index: number) => void;
 }) {
     const [silentModel, setSilentModel] = useState<PracticeFinding | null>(null);
@@ -54,16 +54,14 @@ export function usePronunciationControls({ practice, enabled, startWord, finding
         if (!correction || correction.prompt==='wait' || document.hidden) return;
         let current=true;
         const { finding, holdAfterModel, prompt }=correction;
-        if (prompt==='unclear') {
-            actions.current.start({fromWord:finding.word,repeat:finding,repeatPrompt:prompt});
-            return;
-        }
+        const isRetry = prompt === 'repeat' || prompt === 'unclear';
         const scope=example.current ?? 'word';
         example.current=undefined;
-        void actions.current.playModel(finding,scope).then(played=>{
+        // Systematically explain the error & re-pronounce the exact word on EVERY finding and retry!
+        void actions.current.playModel(finding, scope, isRetry).then(played=>{
             if (!current || document.hidden) return;
             if (!played) setSilentModel(finding);
-            if (!holdAfterModel) actions.current.start({fromWord:finding.word,repeat:finding});
+            if (!holdAfterModel) actions.current.start({fromWord:finding.word,repeat:finding,repeatPrompt:prompt==='unclear'?'unclear':undefined});
         });
         return ()=>{current=false;};
     },[correction]);

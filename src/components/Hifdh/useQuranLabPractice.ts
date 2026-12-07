@@ -744,7 +744,7 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                     const stableSounds = chunk.sounds.slice(0,chunk.settled);
                     const lastSound = chunk.sounds.at(-1);
                     const silenceMs = lastSound && chunk.endMs !== undefined ? chunk.endMs - lastSound.lastMs : 0;
-                    const pausedAfterRepeat = silenceMs >= 480;
+                    const pausedAfterRepeat = silenceMs >= 260;
                     let result = repeatVerdict(stableSounds,pausedAfterRepeat,false);
                     if (result.status === 'waiting' && pausedAfterRepeat && chunk.sounds.length > stableSounds.length) {
                         result = repeatVerdict(chunk.sounds,true,false);
@@ -778,12 +778,13 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 const stableSounds = remaining.slice(0, settled);
                 const lastSpokenEarly = remaining.at(-1);
                 const pauseMsEarly = lastSpokenEarly && chunk.endMs !== undefined ? chunk.endMs - lastSpokenEarly.lastMs : 0;
-                const liveOmission = omissionFinding(stableSounds)
+                // 1. Live Lahn (letter/vowel) & Tajwid FIRST so mispronounced words are NEVER misclassified as "Mot oublié"!
+                const liveLahnOrTajwid = trackOnly ? undefined : (phoneticFinding(chunk, end, boundary != null) ?? tajwidFinding(chunk, end));
+                const liveOmission = (trackOnly || liveLahnOrTajwid) ? undefined : (omissionFinding(stableSounds)
                     ?? (omissions === 'strict' && pauseMsEarly >= 500 && remaining.length > stableSounds.length
                         ? omissionFinding(remaining)
-                        : undefined);
-                const finding = trackOnly ? undefined : (liveOmission ?? skippedEnding(chunk.sounds,chunk.settled)
-                    ?? phoneticFinding(chunk,end,boundary != null) ?? tajwidFinding(chunk,end));
+                        : undefined));
+                const finding = trackOnly ? undefined : (liveLahnOrTajwid ?? liveOmission ?? skippedEnding(chunk.sounds, chunk.settled));
                 if (finding) {
                     void pauseForCorrection(finding);
                     if (!nonStop) return;
@@ -908,11 +909,11 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 const advanceToNextAt = (nextStartInChunk: number) => {
                     const finalIssue = trackOnly
                         ? undefined
-                        : (omissionFinding(chunk.sounds.slice(offset, nextStartInChunk))
+                        : (phoneticFinding(chunk, nextStartInChunk, true)
+                            ?? tajwidFinding(chunk, nextStartInChunk, true)
+                            ?? omissionFinding(chunk.sounds.slice(offset, nextStartInChunk))
                             ?? skippedEnding(chunk.sounds, chunk.settled)
-                            ?? missingWordBefore(nextStartInChunk)
-                            ?? phoneticFinding(chunk, nextStartInChunk, true)
-                            ?? tajwidFinding(chunk, nextStartInChunk, true));
+                            ?? missingWordBefore(nextStartInChunk));
                     if (finalIssue) {
                         void pauseForCorrection(finalIssue);
                         if (!nonStop) return;
@@ -990,7 +991,10 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                             : chunk;
                         const finalIssue = trackOnly
                             ? undefined
-                            : (omissionFinding(remaining) ?? missingWordBefore(end) ?? phoneticFinding(endChunk, end, true) ?? tajwidFinding(chunk, end, true));
+                            : (phoneticFinding(endChunk, end, true)
+                                ?? tajwidFinding(chunk, end, true)
+                                ?? omissionFinding(remaining)
+                                ?? missingWordBefore(end));
                         if (finalIssue) {
                             void pauseForCorrection(finalIssue);
                             if (!nonStop) return;
@@ -1093,8 +1097,10 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                         const boundary = boundaryAt(sounds,sounds.length,offset);
                         const end = boundary ? offset + boundary.offset : sounds.length;
                         const heard = sounds.slice(offset,end);
-                        const finding = trackOnly ? undefined : (omissionFinding(heard) ?? skippedEnding(sounds,sounds.length)
-                            ?? phoneticFinding(finalChunk,end,true) ?? tajwidFinding(finalChunk,end,true));
+                        const finding = trackOnly ? undefined : (phoneticFinding(finalChunk, end, true)
+                            ?? tajwidFinding(finalChunk, end, true)
+                            ?? omissionFinding(heard)
+                            ?? skippedEnding(sounds, sounds.length));
                         if (finding) {
                             if (nonStop) {
                                 recordPassive(finding);

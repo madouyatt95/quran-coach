@@ -1,0 +1,224 @@
+.web-sheikh-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 12px 6px;
+    background: linear-gradient(180deg, rgba(246, 241, 230, 0.96) 0%, rgba(246, 241, 230, 0.78) 100%);
+    border-bottom: 1px solid rgba(107, 79, 36, 0.14);
+    z-index: 6;
+    flex-shrink: 0;
+}
+
+[data-paper='night'] .web-sheikh-stage {
+    background: linear-gradient(180deg, rgba(16, 23, 21, 0.98) 0%, rgba(16, 23, 21, 0.86) 100%);
+    border-bottom-color: rgba(212, 175, 55, 0.18);
+}
+
+.web-sheikh-lang-pill {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 999px;
+    background: rgba(107, 79, 36, 0.10);
+}
+
+.web-sheikh-lang-pill button {
+    border: none;
+    background: transparent;
+    color: #6b4f24;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.web-sheikh-lang-pill button.is-active {
+    background: #6b4f24;
+    color: #fff;
+}
+
+[data-paper='night'] .web-sheikh-lang-pill {
+    background: rgba(212, 175, 55, 0.14);
+}
+
+[data-paper='night'] .web-sheikh-lang-pill button {
+    color: #e4c678;
+}
+
+[data-paper='night'] .web-sheikh-lang-pill button.is-active {
+    background: #d4af37;
+    color: #101715;
+}
+
+.web-sheikh-portrait-wrap {
+    position: relative;
+    width: 112px;
+    height: 112px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.web-sheikh-halo {
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
+    border: 2px solid rgba(25, 138, 72, 0.34);
+    box-shadow: 0 0 24px rgba(25, 138, 72, 0.18);
+    transition: transform 0.09s ease-out, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.web-sheikh-halo.is-speaking {
+    border-color: rgba(212, 128, 22, 0.58);
+    box-shadow: 0 0 28px rgba(212, 128, 22, 0.30);
+}
+
+.web-sheikh-circle {
+    position: relative;
+    width: 104px;
+    height: 104px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 1.5px solid rgba(107, 79, 36, 0.28);
+    animation: sheikhBreathe 3.2s ease-in-out infinite;
+    background: #efe7d8;
+}
+
+@keyframes sheikhBreathe {
+    0%, 100% { transform: translateY(0px) scale(1); }
+    50% { transform: translateY(-1.5px) scale(1.012); }
+}
+
+.web-sheikh-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+}
+
+.web-sheikh-img-speak {
+    transition: opacity 0.065s linear;
+}
+
+.web-sheikh-subtitle {
+    margin: 5px 0 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: #5b411c;
+    text-align: center;
+    max-width: 92%;
+    line-height: 1.3;
+}
+
+[data-paper='night'] .web-sheikh-subtitle {
+    color: #efe2c0;
+}
+
+.web-sheikh-banner {
+    margin-top: 6px;
+    width: 100%;
+    max-width: 520px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 11px;
+    border-radius: 14px;
+    background: rgba(255, 253, 248, 0.96);
+    border: 1.2px solid rgba(214, 54, 54, 0.34);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.web-sheikh-banner.is-tajwid {
+    border-color: rgba(214, 130, 18, 0.38);
+}
+
+[data-paper='night'] .web-sheikh-banner {
+    background: rgba(24, 34, 31, 0.96);
+}
+
+.web-sheikh-banner-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.web-sheikh-banner-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #c92d2d;
+}
+
+.web-sheikh-banner.is-tajwid .web-sheikh-banner-head {
+    color: #d47b0f;
+}
+
+.web-sheikh-banner-word {
+    font-family: 'Amiri', serif;
+    font-size: 18px;
+    font-weight: 700;
+    color: #2b2113;
+}
+
+[data-paper='night'] .web-sheikh-banner-word {
+    color: #f6ebd4;
+}
+
+.web-sheikh-banner-desc {
+    margin: 2px 0 0;
+    font-size: 11.5px;
+    color: #4f412e;
+    line-height: 1.3;
+}
+
+[data-paper='night'] .web-sheikh-banner-desc {
+    color: #d4cbb9;
+}
+
+.web-sheikh-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.web-sheikh-btn {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: none;
+    background: rgba(107, 79, 36, 0.12);
+    color: #5b411c;
+    font-size: 11.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.web-sheikh-btn.is-icon {
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+}
+
+.web-sheikh-btn.is-primary {
+    background: #178a47;
+    color: #fff;
+}
+
+[data-paper='night'] .web-sheikh-btn {
+    background: rgba(212, 175, 55, 0.18);
+    color: #efd48a;
+}

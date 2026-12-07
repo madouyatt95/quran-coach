@@ -142,28 +142,66 @@ export function matchRepeatedWord(practice: WordPractice, sounds: readonly Heard
     // The full corrected word must still match.
     const heard = decoded.slice(detachedHamza ? 1 : restartedWord + 1);
     const confident = (sound: HeardSound, minimum: number) => sound.confidence !== null && sound.confidence >= minimum;
-    for (const { units, focus, needsPause, needsContinuation, prefix = 0 } of practice.forms) {
-        if (heard.length < units.length) continue;
-        const tail = heard.slice(units.length);
-        const following = tail.length > 0 && practice.next.some(prefix => prefix.length > 0
-            && tail.slice(0, prefix.length).every(({ sound }, n) => sound.id === prefix[n]));
-        if (needsContinuation && !practice.next.some(start => start.length >= 2 && tail.length >= start.length
-            && start.every((unit,index) => tail[index].sound.id===unit && confident(tail[index].sound,.85)))) continue;
-        const stopped = tail.length
-            ? tail[0].sound.firstMs - heard[units.length - 1].sound.lastMs >= 160
-            : final;
-        // A partial stream can look like the entire word until the ending settles.
-        // For a full form the next token can still be wrong and checked separately.
-        if (!tail.length && !final || needsPause && !following && !stopped) continue;
-        if (units.every((unit, n) => {
-            const sound = heard[n].sound;
-            const matches = sameSound(unit,sound.id,n<prefix)
-                || practice.qalqalah && n!==focus && isBriefVowel(unit,sound,heard[n+1]?.sound);
-            return matches && confident(sound,focus<0 ? .52 : n===focus ? .74 : .45);
-        })) {
-            const first=heard[prefix].index;
-            const consumed=heard[units.length - 1].index + 1;
-            return focus<0 ? { status:'matched',first,consumed } : { status:'matched',first,consumed,focus:heard[focus].sound };
+    // Try exact match at offset 0 first, plus short sliding-window offsets on final takes when preceded by a real pause (>= 140ms).
+    const maxOffset = final ? Math.min(3, Math.max(0, heard.length - 2)) : 0;
+    for (let startOff = 0; startOff <= maxOffset; startOff++) {
+        if (startOff > 0 && heard[startOff].sound.firstMs - heard[startOff - 1].sound.lastMs < 140) continue;
+        const slice = startOff === 0 ? heard : heard.slice(startOff);
+        for (const { units, focus, needsPause, needsContinuation, prefix = 0 } of practice.forms) {
+            if (slice.length < units.length) continue;
+            const tail = slice.slice(units.length);
+            const following = tail.length > 0 && practice.next.some(nextP => nextP.length > 0
+                && tail.slice(0, nextP.length).every(({ sound }, n) => sound.id === nextP[n]));
+            if (needsContinuation && !practice.next.some(start => start.length >= 2 && tail.length >= start.length
+                && start.every((unit, index) => tail[index].sound.id === unit && confident(tail[index].sound, .78)))) continue;
+            const stopped = tail.length
+                ? tail[0].sound.firstMs - slice[units.length - 1].sound.lastMs >= 140
+                : final;
+            if (!tail.length && !final || needsPause && !following && !stopped) continue;
+            if (units.every((unit, n) => {
+                const sound = slice[n].sound;
+                const matches = sameSound(unit, sound.id, n < prefix)
+                    || practice.qalqalah && n !== focus && isBriefVowel(unit, sound, slice[n + 1]?.sound);
+                return matches && confident(sound, focus < 0 ? .45 : n === focus ? .70 : .38);
+            })) {
+                const first = slice[prefix].index;
+                const consumed = slice[units.length - 1].index + 1;
+                return focus < 0 ? { status: 'matched', first, consumed } : { status: 'matched', first, consumed, focus: slice[focus].sound };
+            }
+        }
+    }
+    // Resilient final-take fallback ONLY for real-mic low-confidence jitter (never overrides a clear >=0.80 mispronunciation!):
+    if (final && heard.length >= 2) {
+        const heardIds = heard.map(({ sound }) => sound.id);
+        const heardCons = heard.filter(({ sound }) => consonant(sound.id));
+        for (const { units, focus, needsContinuation, prefix = 0 } of practice.forms) {
+            if (needsContinuation) continue;
+            const targetUnits = units.slice(prefix);
+            const targetCons = targetUnits.filter(consonant);
+            if (targetCons.length < 3) continue;
+            const targetFocus = focus >= prefix ? focus - prefix : -1;
+            const focusUnit = targetFocus >= 0 ? targetUnits[targetFocus] : -1;
+            if (focusUnit >= 0) {
+                const focusHit = heard.find(({ sound }) => sound.id === focusUnit && confident(sound, .70));
+                if (!focusHit) continue;
+            }
+            // Reject if any substituted sound was heard with high confidence (>= 0.80) — that's a real mistake, not mic noise!
+            const hasConfidentWrong = heard.some(({ sound }, idx) => {
+                const exp = targetUnits[idx];
+                return exp !== undefined && sound.id !== exp && confident(sound, .80);
+            });
+            if (hasConfidentWrong) continue;
+            const actualConsIds = heardCons.map(({ sound }) => sound.id);
+            const consDist = phoneDistance(targetCons, actualConsIds);
+            const fullDist = phoneDistance(targetUnits, heardIds);
+            if (consDist === 0 && fullDist <= 1) {
+                const focusSound = focusUnit >= 0 ? heard.find(({ sound }) => sound.id === focusUnit)?.sound : undefined;
+                const first = heard[0].index;
+                const consumed = heard[heard.length - 1].index + 1;
+                return focusUnit < 0
+                    ? { status: 'matched', first, consumed }
+                    : { status: 'matched', first, consumed, focus: focusSound };
+            }
         }
     }
     if (final && practice.otherWords && heard.length) {

@@ -1,0 +1,467 @@
+.tasbih3d-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 12000;
+    background: #000000;
+    color: #f4ece0;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+}
+
+.tasbih3d-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    transition: opacity 0.35s ease;
+}
+
+.tasbih3d-halo {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    transition: opacity 0.5s ease;
+}
+
+.tasbih3d-vignette-top,
+.tasbih3d-vignette-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+}
+
+.tasbih3d-vignette-top {
+    top: 0;
+    height: 16%;
+    background: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 55%, transparent 100%);
+}
+
+.tasbih3d-vignette-bottom {
+    bottom: 0;
+    height: 18%;
+    background: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.72) 55%, transparent 100%);
+}
+
+/* Top studio controls */
+.tasbih3d-topbar {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top));
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    z-index: 4;
+}
+
+.tasbih3d-topbar-left,
+.tasbih3d-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.tasbih3d-icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(244, 236, 224, 0.82);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: transform 0.14s ease, background 0.18s ease;
+}
+
+.tasbih3d-icon-btn:active {
+    transform: scale(0.92);
+}
+
+.tasbih3d-pill-btn {
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(244, 236, 224, 0.86);
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: all 0.2s ease;
+}
+
+.tasbih3d-pill-btn.is-active {
+    color: #080808;
+    border-color: transparent;
+}
+
+/* Left luxury typography column */
+.tasbih3d-content {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+    transition: opacity 0.35s ease;
+}
+
+.tasbih3d-text-col {
+    width: min(57%, 320px);
+    padding-left: 18px;
+    padding-right: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+    pointer-events: auto;
+}
+
+.tasbih3d-sunnah-badge {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 999px;
+    margin-bottom: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.tasbih3d-arabic {
+    font-family: 'Amiri', 'Scheherazade New', 'Traditional Arabic', serif;
+    font-size: clamp(24px, 7.6vw, 38px);
+    line-height: 1.45;
+    margin: 0 0 10px;
+    font-weight: 400;
+}
+
+.tasbih3d-arabic.is-long {
+    font-size: clamp(18px, 5vw, 24px);
+    line-height: 1.55;
+}
+
+.tasbih3d-phonetic-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0 0 8px;
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 6px;
+    text-align: right;
+    cursor: pointer;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+    line-height: 1.45;
+}
+
+.tasbih3d-phonetic-btn.is-long {
+    font-size: 10.5px;
+    letter-spacing: 0.9px;
+}
+
+.tasbih3d-meaning {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-style: italic;
+    font-size: 13px;
+    line-height: 1.4;
+    margin: 0 0 14px;
+    opacity: 0.58;
+}
+
+.tasbih3d-count {
+    font-family: Georgia, 'Didot', 'Times New Roman', serif;
+    font-size: clamp(72px, 21vw, 102px);
+    line-height: 0.96;
+    font-weight: 400;
+    margin: 0 0 6px;
+    font-variant-numeric: tabular-nums;
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tasbih3d-count.is-bump {
+    transform: scale(1.06);
+}
+
+.tasbih3d-target {
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 2.2px;
+    text-transform: uppercase;
+    opacity: 0.55;
+    margin-bottom: 14px;
+}
+
+.tasbih3d-diamonds {
+    display: flex;
+    gap: 9px;
+    margin-bottom: 12px;
+}
+
+.tasbih3d-diamond {
+    width: 8px;
+    height: 8px;
+    transform: rotate(45deg);
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    transition: background 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+}
+
+.tasbih3d-diamond.is-filled {
+    transform: rotate(45deg) scale(1.12);
+}
+
+.tasbih3d-total {
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    opacity: 0.42;
+}
+
+.tasbih3d-restart-btn {
+    margin-top: 14px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: none;
+    color: #090909;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+/* Fullscreen hit layer in Mosque / eyes-closed mode */
+.tasbih3d-mosque-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    background: transparent;
+    cursor: pointer;
+}
+
+.tasbih3d-mosque-hint {
+    position: absolute;
+    bottom: max(22px, env(safe-area-inset-bottom));
+    left: 16px;
+    right: 16px;
+    text-align: center;
+    font-size: 11px;
+    opacity: 0.34;
+    pointer-events: none;
+    z-index: 4;
+}
+
+/* Bottom material pill */
+.tasbih3d-bottombar {
+    position: absolute;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    left: 16px;
+    right: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 4;
+    pointer-events: none;
+}
+
+.tasbih3d-material-pill {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(244, 236, 224, 0.88);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+.tasbih3d-swatches {
+    display: inline-flex;
+    align-items: center;
+}
+
+.tasbih3d-swatch {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 1.5px solid #000;
+    margin-left: -4px;
+}
+
+.tasbih3d-swatch:first-child {
+    margin-left: 0;
+}
+
+.tasbih3d-pull-hint {
+    font-size: 10.5px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    opacity: 0.36;
+    white-space: nowrap;
+}
+
+/* Drawers (Material picker & Dhikr picker) */
+.tasbih3d-sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    background: rgba(0, 0, 0, 0.62);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.tasbih3d-sheet {
+    width: 100%;
+    max-width: 520px;
+    max-height: 76vh;
+    overflow-y: auto;
+    background: #121214;
+    border-top-left-radius: 24px;
+    border-top-right-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    padding: 16px 16px max(20px, env(safe-area-inset-bottom));
+    color: #f4ece0;
+}
+
+.tasbih3d-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+}
+
+.tasbih3d-sheet-head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.tasbih3d-mat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.tasbih3d-mat-card {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1.5px solid rgba(255, 255, 255, 0.10);
+    border-radius: 16px;
+    padding: 12px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    text-align: left;
+    color: #f4ece0;
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.tasbih3d-mat-card.is-selected {
+    background: rgba(255, 255, 255, 0.10);
+}
+
+.tasbih3d-mat-orb {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: inset -4px -5px 9px rgba(0, 0, 0, 0.55), inset 3px 3px 6px rgba(255, 255, 255, 0.35);
+}
+
+.tasbih3d-mat-meta strong {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.tasbih3d-mat-meta small {
+    display: block;
+    font-size: 10.5px;
+    opacity: 0.6;
+}
+
+.tasbih3d-dhikr-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.tasbih3d-dhikr-row {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 11px 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: #f4ece0;
+    text-align: left;
+    cursor: pointer;
+}
+
+.tasbih3d-dhikr-row.is-selected {
+    border-color: rgba(212, 175, 55, 0.6);
+    background: rgba(212, 175, 55, 0.10);
+}
+
+.tasbih3d-dhikr-row-ar {
+    font-family: 'Amiri', serif;
+    font-size: 18px;
+    display: block;
+}
+
+.tasbih3d-dhikr-row-fr {
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.85;
+    display: block;
+}
+
+.tasbih3d-dhikr-row-desc {
+    font-size: 11px;
+    opacity: 0.55;
+    display: block;
+}
+
+.tasbih3d-dhikr-row-count {
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    opacity: 0.82;
+}
