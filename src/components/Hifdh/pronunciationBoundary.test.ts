@@ -164,3 +164,14 @@ it('detects the verse boundary after a short waqf-clipped verse like Al-Asr 103:
     expect(nextVerseBoundary(alAsr1, alAsr2, stream, false))
         .toEqual({ offset: clippedV1.length, omittedOpening: false });
 });
+
+it('waits for the continuation when a repeated opening sounds like an error on the last word', () => {
+    const ikhlas = pronunciationReference([22,33,24,1,27,33,28,31,1,24,34,27,33,1,2,31,7,31,9],1);
+    const following = pronunciationReference([2,31,24,34,27,33,1,15,31,25,31,9],1);
+    const prefix = [22,24,27,28,24,27];
+    const shortOpening = hear([...prefix,24,27]);
+    expect(omittedBeforeNextVerse(ikhlas,following,shortOpening,true,undefined,2)).toBe(true);
+    expect(omittedBeforeNextVerse(ikhlas,following,shortOpening,true)).toBe(false);
+    expect(omittedBeforeNextVerse(ikhlas,following,hear([...prefix,24,27,15,25,9]),true)).toBe(true);
+    expect(omittedBeforeNextVerse(ikhlas,following,hear([...prefix,28,7,9]),true,undefined,2)).toBe(false);
+});

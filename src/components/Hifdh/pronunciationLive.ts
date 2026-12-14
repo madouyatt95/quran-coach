@@ -11,6 +11,7 @@ export type PronunciationChunk = {
     final?: QuranLabHead;
     timing?: QuranLabHead;
     qalqalah?: QuranLabHead;
+    gem?: QuranLabHead;
 };
 
 export type PronunciationSite = { id: number; word: number; unit: number };
@@ -710,7 +711,8 @@ export function createLivePronunciation(sites: Site[], omit?: number, acoustics 
             if (expected.word<minimumWord || expected.unit===omit || !acoustics.supports(expected.id,heard)) return;
             const isLetter=letter(expected.id);
             return { kind:isLetter?'letter':'haraka', check:isLetter?'cons_sub':'vowel_sub', unit:expected.unit,
-                word:expected.word, expected:expected.id, heard:heard.id, experimental:false };
+                word:expected.word, expected:expected.id, heard:heard.id, experimental:false,
+                fromMs: heard.firstMs, toMs: heard.lastMs };
         }
         for(let i=first;i<settled.length;i++){
             for(let length=1;length<=3;length++){
@@ -797,10 +799,13 @@ export function createLivePronunciation(sites: Site[], omit?: number, acoustics 
                 let heardWordStart = -1;
                 const leftMin = Math.max(0, wStart - 5);
                 const leftMax = Math.min(heardCons.length - 2, wStart);
+                let nearest = Infinity;
                 for (let at = leftMin; at <= leftMax; at++) {
-                    if (leftAnchor.every((site, k) => heardCons[at + k]?.id === site.id && (heardCons[at + k]?.confidence ?? 0) >= .76)) {
-                        heardWordStart = at + 2;
-                        break;
+                    const distance = Math.abs(at - (wStart - leftAnchor.length));
+                    if (distance < nearest && leftAnchor.every((site, k) =>
+                        heardCons[at + k]?.id === site.id && (heardCons[at + k]?.confidence ?? 0) >= .76)) {
+                        heardWordStart = at + leftAnchor.length;
+                        nearest = distance;
                     }
                 }
                 if (heardWordStart < 0) continue;
@@ -833,6 +838,8 @@ export function createLivePronunciation(sites: Site[], omit?: number, acoustics 
                     }
                 }
                 if (matchedInOrder === wordCons.length) continue;
+                if (heardSlice.length < wordCons.length && heardSlice.every((sound, i) =>
+                    sound.id === wordCons[wordCons.length - heardSlice.length + i].id)) continue;
 
                 // Compare wordCons against heardSlice: find acoustically confirmed or multi-consonant word substitution
                 const limit = Math.min(wordCons.length, heardSlice.length);
@@ -863,6 +870,7 @@ export function createLivePronunciation(sites: Site[], omit?: number, acoustics 
                         word: picked.target.word,
                         expected: picked.target.id,
                         heard: picked.heard.id,
+                        fromMs: picked.heard.firstMs, toMs: picked.heard.lastMs,
                         experimental: false,
                     };
                 }

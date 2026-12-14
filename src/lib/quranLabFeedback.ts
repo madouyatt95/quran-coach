@@ -259,6 +259,16 @@ export function createQuranLabTimingChecks(calibration: unknown, context: string
             const heard=quranLabMaddCount(ratio,cuts['2|4'],cuts['4|6']);
             return { heard, valid: counts.includes(heard), experimental: madd?.status!=='validated'||(kind==='lazim'&&cuts.status!=='validated') };
         },
+        gemination(head: QuranLabHead | undefined, optIn = false) {
+            const config = params?.gemination;
+            const threshold = config?.preset_tau?.[preset] ?? config?.tau;
+            if (!allows(config,optIn) || !isFiniteNumber(threshold) || threshold < 0 || threshold > 1 || !readHead(head,2)) return;
+            let held = 0;
+            for (let frame = 0; frame < head.frames; frame++) held += emission(head,frame,1);
+            const probability = held / head.frames;
+            if (!isFiniteNumber(probability) || probability < 0 || probability > 1) return;
+            return { valid:probability >= threshold, experimental:config?.status !== 'validated' };
+        },
         qalqalah(probability: number) {
             const threshold=qalqalah?.preset_tau?.[preset]??qalqalah?.tau;
             if (!allows(qalqalah,optIn.qalqalah) || !isFiniteNumber(threshold) || threshold<0 || threshold>1

@@ -169,7 +169,7 @@ export function useCoachSessionStats() {
         extra?: { wordCount?: number; userClipUrl?: string },
     ) => {
         const cur = activeRef.current;
-        if (!cur) return;
+        if (!cur || (finding.kind === 'word' && finding.incomplete)) return;
         const findingKey = finding.kind === 'word' ? 'word' : `${finding.check}:${finding.unit}`;
         const id = `${surah}:${ayah}:${word}:${findingKey}`;
         const vk = `${surah}:${ayah}`;
@@ -180,7 +180,8 @@ export function useCoachSessionStats() {
             cur.endSurah = surah;
             cur.endAyah = ayah;
         }
-        const existing = cur.mistakes.find(m => m.id === id);
+        const existing = cur.mistakes.find(m => m.id === id || (m.surah === surah && m.ayah === ayah && m.word === word &&
+            (m.status === 'open' || m.status === 'dismissed')));
         if (!existing) {
             cur.mistakes.push({
                 id,
@@ -195,8 +196,9 @@ export function useCoachSessionStats() {
                 userClipUrl: extra?.userClipUrl,
             });
             setLiveMistakeCount(cur.mistakes.filter(m => m.status !== 'dismissed').length);
-        } else if (extra?.userClipUrl && !existing.userClipUrl) {
-            existing.userClipUrl = extra.userClipUrl;
+        } else if (existing.status === 'open') {
+            existing.finding = finding;
+            if (extra?.userClipUrl) existing.userClipUrl = extra.userClipUrl;
         }
     }, []);
 
@@ -244,6 +246,19 @@ export function useCoachSessionStats() {
             }
         }
     }, []);
+
+    function lastReviewableMistake(surah: number, ayah: number, word: number) {
+        return activeRef.current?.mistakes.slice().reverse().find(m =>
+            m.surah === surah && m.ayah === ayah && m.word === word && m.status !== 'dismissed');
+    }
+
+    function dismissLiveMistake(mistake: CoachMistake) {
+        const session = activeRef.current;
+        if (!session?.mistakes.includes(mistake) || mistake.status === 'dismissed') return false;
+        mistake.status = 'dismissed';
+        setLiveMistakeCount(session.mistakes.filter(m => m.status !== 'dismissed').length);
+        return true;
+    }
 
     const dismissMistake = useCallback((mistakeId: string) => {
         setSummary(prev => {
@@ -318,6 +333,8 @@ export function useCoachSessionStats() {
         attachMistakeClip,
         markWordCorrected,
         markWordSkipped,
+        lastReviewableMistake,
+        dismissLiveMistake,
         dismissMistake,
         finalizeSession,
         clearSummary,

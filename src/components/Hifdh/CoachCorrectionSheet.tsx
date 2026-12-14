@@ -36,6 +36,7 @@ interface CoachCorrectionSheetProps {
     first: number;
     last: number;
     finding: PracticeFinding;
+    uncertain?: boolean;
     phase: CorrectionTurnPhase;
     userClipUrl?: string;
     onCompare?: () => void;
@@ -50,7 +51,7 @@ const ARABIC_COMBINING = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/;
  * Highlights the first occurrence of a base Arabic letter (plus its trailing diacritics)
  * using a plain inline <span> so Arabic cursive joining remains intact.
  */
-function highlightTargetLetter(text: string, letter: string | null | undefined, accentClass: string): ReactNode {
+export function highlightTargetLetter(text: string, letter: string | null | undefined, accentClass: string): ReactNode {
     if (!letter) return text;
     // Match ta marbuta / ta / ha equivalents too
     const candidates = letter === 'ت' ? ['ت', 'ة'] : letter === 'ه' ? ['ه', 'ة'] : [letter];
@@ -62,7 +63,7 @@ function highlightTargetLetter(text: string, letter: string | null | undefined, 
             break;
         }
     }
-    if (idx < 0) return text;
+    if (idx < 0 || [...text].filter(c => candidates.includes(c)).length !== 1) return text;
     let end = idx + 1;
     while (end < text.length && ARABIC_COMBINING.test(text[end])) {
         end++;
@@ -86,6 +87,7 @@ export function CoachCorrectionSheet({
     last,
     finding,
     phase,
+    uncertain,
     userClipUrl,
     onCompare,
     onReplay,
@@ -102,15 +104,13 @@ export function CoachCorrectionSheet({
     const contextEnd = Math.min(words.length, last + 2);
     const showsVerseEnd = contextEnd >= words.length;
 
-    const headerTitle = localizedFindingTitle(finding, lang);
+    const headerTitle = uncertain ? copy.correction.promptRepeatClearer : localizedFindingTitle(finding, lang);
 
     // Tajwid count badge (e.g. 2/4 counts, 1/1 Qalqala)
     let tajwidCountLabel = '';
-    if (finding.kind === 'qalqalah') {
-        tajwidCountLabel = copy.correction.qalqalahCount(formatNum(1, lang));
-    } else if (finding.kind === 'madd') {
-        const expectedCount = finding.counts?.length ? finding.counts[0] : 4;
-        const heardCount = finding.heard ?? 0;
+    if (!uncertain && finding.kind === 'madd' && finding.check === 'madd' && finding.counts?.length === 1 && finding.heard !== undefined) {
+        const expectedCount = finding.counts[0];
+        const heardCount = finding.heard;
         tajwidCountLabel = copy.correction.maddCount(formatNum(heardCount, lang), formatNum(expectedCount, lang));
     }
 
@@ -193,9 +193,9 @@ export function CoachCorrectionSheet({
                     <span className="ql-diag-ayah">{copy.correction.ayahBadge(formatNum(ayah, lang))}</span>
                 </div>
 
-                <p className="ql-diag-subtitle">{detailedFindingExplanation(finding, expectedWord, lang)}</p>
+                {!uncertain && <p className="ql-diag-subtitle">{detailedFindingExplanation(finding, expectedWord, lang)}</p>}
 
-                {finding.kind !== 'word' && !isTajwid && (targetGlyph || observedGlyph) && (
+                {!uncertain && finding.kind !== 'word' && !isTajwid && (targetGlyph || observedGlyph) && (
                     <div className="ql-diag-compare">
                         <div className="ql-glyph-tile is-correct">
                             <b lang="ar" dir="rtl">{targetGlyph ?? finding.target}</b>
@@ -211,7 +211,7 @@ export function CoachCorrectionSheet({
                     </div>
                 )}
 
-                {finding.kind !== 'word' && isTajwid && (
+                {!uncertain && finding.kind !== 'word' && isTajwid && (
                     <div className="ql-diag-tajwid-metric">
                         {targetGlyph && (
                             <div className="ql-glyph-tile is-tajwid">

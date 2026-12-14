@@ -8,7 +8,7 @@ import type { QuranLabWorkerInput } from '../../lib/quranLabPracticeWorker';
 import { describeFinding, pronunciationProgress, pronunciationReference, type PracticeFinding, type PronunciationFinding } from './pronunciationFeedback';
 import { nextVerseBoundary, omittedBeforeNextVerse, type VerseBoundary } from './pronunciationBoundary';
 import { createLivePronunciation, createPronunciationAcoustics, createPronunciationFrameWindow, liveVowelWindows, liveWordOmission, pronunciationOnset, pronunciationSites, remainingPronunciation, strictMultiWordOmission, type PronunciationChunk } from './pronunciationLive';
-import { matchRepeatedWord, startsWithJoinedArticle, wordPractice } from './pronunciationWord';
+import { changedVowelOnRepeat, matchRepeatedWord, startsWithJoinedArticle, wordPractice } from './pronunciationWord';
 import { createTajwidTimingCoach, isTimingFinding, type TajwidCoachOptions, type TajwidPace } from './pronunciationTiming';
 import { recognitionRange } from './localRecallPage';
 import { mushafWordCount } from './recallPlayback';
@@ -24,6 +24,11 @@ type Take = {
     finish?: (reason: TakeEnd) => Promise<void>;
 };
 type Correction = { finding: PracticeFinding; prompt: 'listen' | 'repeat' | 'unclear' | 'wait'; holdAfterModel?: boolean; clipUrl?: string };
+
+function retryPrompt(previous: PracticeFinding, next: PracticeFinding): Correction['prompt'] {
+    if (previous.kind === 'word' || next.kind === 'word') return previous.kind === next.kind ? 'repeat' : 'listen';
+    return previous.check === next.check && previous.unit === next.unit ? 'repeat' : 'listen';
+}
 type AcceptedWord = { verse: number; word: number };
 type StartOptions = {
     experimental?: boolean;
@@ -33,7 +38,9 @@ type StartOptions = {
     skipWordIssue?: boolean;
     repeat?: PracticeFinding;
     repeatPrompt?: Correction['prompt'];
+    repeatClipUrl?: string;
     acceptedWord?: AcceptedWord;
+    learnerAcceptedWord?: number;
 };
 type PracticeState = {
     status: Status;
@@ -308,8 +315,8 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
         }
     }
 
-    async function start({ experimental = false, fromWord: resumeFrom = 1, printedWord, omitUnit, skipWordIssue, repeat, repeatPrompt = 'listen',
-        acceptedWord: previousWord }: StartOptions = {}, ayah = selectedAyah) {
+    async function start({ experimental = false, fromWord: resumeFrom = 1, printedWord, omitUnit, skipWordIssue, repeat, repeatClipUrl, repeatPrompt = 'listen',
+        acceptedWord: previousWord, learnerAcceptedWord }: StartOptions = {}, ayah = selectedAyah) {
         if (!available || current.current) return;
         const prepared = preparedModel;
         if (!prepared) { await prepare(); return; }
@@ -330,8 +337,8 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
         let matchesPrint = state.matchesPrint;
         let canLocate = true;
         let expectedWordCount = 0;
-        let acceptedWord = previousWord ?? null;
-        let correction: Correction | null = repeat ? { finding: repeat, prompt:repeatPrompt } : null;
+        let acceptedWord = learnerAcceptedWord !== undefined ? { verse: ayah, word: learnerAcceptedWord } : previousWord ?? null;
+        let correction: Correction | null = repeat ? { finding: repeat, prompt:repeatPrompt, clipUrl: repeatClipUrl } : null;
         function update(status: Status, patch: Partial<PracticeState> = {}) {
             if (current.current !== take) return;
             const currentPrintedCount = verse === selectedAyah ? printedWordCount : mushafWordCount(surah, verse);
@@ -406,9 +413,20 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 fromWord = matchesPrint ? printedWord : recognitionRange(surah + ':' + ayah, printedWord)[0];
                 cursor = fromWord;
             }
+            if (learnerAcceptedWord === expected.wordCount && fromWord === expected.wordCount + 1) {
+                if (usesPassage) {
+                    const accepted = acceptedWord ?? undefined;
+                    endTake();
+                    await start({ experimental, acceptedWord: accepted }, ayah + 1);
+                } else {
+                    update('done', { completedSuffix: true, passageComplete: true });
+                    endTake();
+                }
+                return;
+            }
             if (fromWord > expected.wordCount) throw failure('reference_missing');
             let sites = pronunciationSites(expected.units, model.wordBar);
-            const continuing = fromWord > 1 || !!repeat || !!previousWord || omitUnit !== undefined;
+            const continuing = fromWord > 1 || !!repeat || !!acceptedWord || omitUnit !== undefined;
             const annotationRow = continuing || usesPassage ? Promise.resolve(undefined) : loadQuranLabAnnotationRow(surah, ayah, signal);
             function spelling(word: number) {
                 const index = matchesPrint && expected.wordCount !== verseWords.length
@@ -426,13 +444,13 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
 
             const acoustics = createPronunciationAcoustics();
             const phonemeFrames = createPronunciationFrameWindow();
-            if (!repeat && !previousWord && !skipWordIssue && omitUnit===undefined) {
+            if (!repeat && !acceptedWord && !skipWordIssue && omitUnit===undefined) {
                 tempo.current={ shortVowels:[], twoCountVowels:[] };
             }
-            const timing=timingRules && model.calibration && (timingRules.madd || timingRules.qalqalah)
-                ? createTajwidTimingCoach(model.calibration,model.context,preset,timingRules,tempo.current) : undefined;
             const timingTarget=repeat && repeat.kind!=='word' && isTimingFinding(repeat) ? repeat : undefined;
-            const repeatSites=timingTarget ? sites.filter(site=>site.word===timingTarget.word) : [];
+            const timing = model.calibration && (timingRules?.madd || timingRules?.qalqalah || timingTarget?.check === 'gemination')
+                ? createTajwidTimingCoach(model.calibration,model.context,preset,timingRules ?? {madd:false,qalqalah:false},tempo.current) : undefined;
+            const repeatSites = repeat ? sites.filter(site => site.word === repeat.word) : [];
             function segmentAt(word: number, offset = 0, firstHeard?: number, afterMs?: number) {
                 const suffix = remainingPronunciation(expected.units, model.wordBar, word);
                 const linked = firstHeard !== undefined && spelling(word).startsWith('ٱ') && suffix[0] === 2
@@ -507,7 +525,7 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 const finding = segment.detect?.({
                     sounds, settled: Math.max(0, Math.min(chunk.settled-first, sounds.length)), firstFrame: chunk.firstFrame,
                 }, segment.word, endOfVerse);
-                return finding && describeFinding(finding, sites.map(site=>site.id), model.tokenName);
+                return finding && describeFinding(finding, sites, model.tokenName);
             }
             function tajwidFinding(chunk: PronunciationChunk, end: number, final = false) {
                 if (!segment.tajwid) return undefined;
@@ -515,7 +533,7 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 const sounds=chunk.sounds.slice(start,Math.min(end,chunk.settled)).filter(sound=>sound.id>=2 && sound.id<=37);
                 const finding=segment.tajwid(sounds,segment.word,annotations,final);
                 if (finding && !(verse===ayah && finding.unit===omitUnit)) {
-                    return describeFinding(finding,sites.map(site=>site.id),model.tokenName);
+                    return describeFinding(finding,sites,model.tokenName);
                 }
             }
             function checkRepeat(sounds: PronunciationChunk['sounds'], first: number, consumed: number, final: boolean) {
@@ -526,21 +544,35 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
             }
             function repeatVerdict(sounds: PronunciationChunk['sounds'], boundary: boolean, final: boolean) {
                 if (!gate || !correction) return { status:'waiting' } as const;
+                const { finding }=correction;
+                const changed = boundary && changedVowelOnRepeat(repeatSites,sounds,finding,acoustics.supports);
+                if (changed) {
+                    const measured = describeFinding(changed,sites,model.tokenName);
+                    measured.correctedLetter = finding.kind === 'letter' && changed.kind === 'haraka' && changed.unit === finding.unit + 1;
+                    measured.correctedVowel = changed.check === 'short_to_long' && finding.kind !== 'word' && changed.unit === finding.unit
+                        && (finding.kind === 'haraka' || finding.correctedVowel === true);
+                    return { status:'repeat', finding:measured } as const;
+                }
                 const match = matchRepeatedWord(gate,sounds,model.wordBar,boundary);
                 if (match.status!=='matched') return match;
-                const { finding }=correction;
                 if (match.focus && finding.kind!=='word' && (finding.kind==='letter'||finding.kind==='haraka')
                     && finding.heard!==undefined && finding.heard!==match.focus.id && acoustics.conflicts(match.focus,finding.heard)) {
                     return { status:final?'unclear':'waiting' } as const;
                 }
                 const rule=checkRepeat(sounds,match.first,match.consumed,final);
-                if (rule.finding) return { status:'repeat', finding:describeFinding(rule.finding,sites.map(site=>site.id),model.tokenName) } as const;
+                if (rule.finding) return { status:'repeat', finding:describeFinding(rule.finding,sites,model.tokenName) } as const;
                 return rule.checked ? match : { status:final?'unclear':'waiting' } as const;
             }
             function liveOmissionLabel() {
                 if (canLocate && omissions) return 'Mot omis';
             }
-            function skippedEnding(sounds: PronunciationChunk['sounds'], settled: number): PracticeFinding | undefined {
+            // A confirmed next-verse onset can look like a substitution at
+            // the missing word. Preserve any earlier, independent finding.
+            function withVerifiedEnding(issue: PracticeFinding | undefined, sounds: PronunciationChunk['sounds'], settled: number) {
+                if (issue && issue.word < expected.wordCount) return issue;
+                return skippedEnding(sounds,settled) ?? issue;
+            }
+            function skippedEnding(sounds: PronunciationChunk['sounds'], settled: number, minimumOpeningSounds?: number): PracticeFinding | undefined {
                 const label = liveOmissionLabel();
                 const verified = acceptedWord;
                 const afterVerifiedWord = verified?.verse === verse && verified.word + 1 === segment.word;
@@ -553,10 +585,10 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 } : undefined;
                 const nextRef = pronunciationReference(following.units, model.wordBar);
                 const slice = sounds.slice(offset, settled);
-                if (omittedBeforeNextVerse(segment.reference, nextRef, slice, nextStartsWithWasl(), afterRepeat)) {
+                if (omittedBeforeNextVerse(segment.reference, nextRef, slice, nextStartsWithWasl(), afterRepeat, minimumOpeningSounds)) {
                     return { kind: 'word', word, label };
                 }
-                if (omissions === 'strict' && !segment.reference.vowelsOnly && !nextRef.vowelsOnly && nextRef.phonemes.length >= 4) {
+                if (minimumOpeningSounds === undefined && omissions === 'strict' && !segment.reference.vowelsOnly && !nextRef.vowelsOnly && nextRef.phonemes.length >= 4) {
                     const heardCons = slice.filter(s => s.id >= 2 && s.id <= 29);
                     const nextOpen = nextRef.phonemes.slice(0, 4);
                     const curPh = segment.reference.phonemes;
@@ -629,30 +661,27 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 }
             }
             const reportedPassive = new Set<string>();
-            function clipWindowFor(finding: PracticeFinding, chunk?: PronunciationChunk): [number, number] | null {
-                if (!model.extractClip) return null;
-                if (finding.kind !== 'word' && typeof finding.fromMs === 'number' && typeof finding.toMs === 'number') {
-                    return [Math.max(0, finding.fromMs - 250), finding.toMs + 250];
-                }
-                const sounds = chunk?.sounds;
-                const endMs = chunk?.endMs ?? sounds?.at(-1)?.lastMs;
-                if (typeof endMs !== 'number' || endMs <= 0) return null;
-                return [Math.max(0, endMs - 2200), endMs];
-            }
-            function captureClipFor(targetVerse: number, finding: PracticeFinding, chunk?: PronunciationChunk, attachToCorrection = false) {
-                const win = clipWindowFor(finding, chunk);
-                if (!win || !model.extractClip) return;
-                void model.extractClip(win[0], win[1]).then(url => {
-                    if (!url) return;
-                    onMistakeClip?.(targetVerse, finding.word, url);
-                    if (attachToCorrection) {
-                        setState(prev =>
-                            prev.status === 'correction' && prev.correction && prev.correction.finding.word === finding.word
-                                ? { ...prev, correction: { ...prev.correction, clipUrl: url } }
-                                : prev,
-                        );
-                    }
-                }).catch(() => undefined);
+            async function wordClip(finding: PracticeFinding, chunk?: PronunciationChunk) {
+                if (!chunk || (!session.extractClip && !model.extractClip)) return;
+                const heard = chunk.sounds;
+                // A missing word has no audio of its own. On a retry the mic clock starts anew.
+                const isolated = !!gate && !!correction;
+                const point = finding.kind === 'word' ? undefined : finding.fromMs;
+                if (!isolated && point === undefined) return;
+                const anchor = heard.findIndex(s => s.id >= 2 && (isolated || s.lastMs >= (point ?? 0)));
+                if (anchor < 0) return;
+                const wordSites = sites.filter(site => site.word === finding.word);
+                const index = finding.kind === 'word' ? 0 : wordSites.findIndex(site => site.unit === finding.unit);
+                if (!wordSites.length || (!isolated && index < 0)) return;
+                let start = anchor, end = anchor;
+                const before = isolated ? 0 : index;
+                const after = wordSites.length - before - 1;
+                while (start > 0 && anchor - start < before && heard[start - 1].id !== model.wordBar) start--;
+                while (end + 1 < heard.length && end - anchor < after && heard[end + 1].id !== model.wordBar) end++;
+                const from = heard[start].firstMs, to = heard[end].lastMs;
+                if (to <= from || to - from > 4500) return;
+                if (session.extractClip) return session.extractClip(from, to) ?? undefined;
+                return await model.extractClip?.(from, to).catch(() => null) ?? undefined;
             }
             function recordPassive(finding: PracticeFinding) {
                 const key = `${verse}:${finding.word}:${finding.kind}`;
@@ -660,16 +689,21 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 reportedPassive.add(key);
                 traceQuranLab(`passive v=${verse} w=${finding.word} kind=${finding.kind}`);
                 onPassiveFinding?.(verse, finding, expected.wordCount);
-                captureClipFor(verse, finding, latestChunk, false);
+                const recordedVerse = verse;
+                void wordClip(finding, latestChunk).then(url => {
+                    if (url && !signal.aborted) onMistakeClip?.(recordedVerse, finding.word, url);
+                });
             }
-            function presentCorrection(finding: PracticeFinding, prompt: Correction['prompt'] = 'listen', holdAfterModel = false) {
+            async function presentCorrection(finding: PracticeFinding, prompt: Correction['prompt'] = 'listen', holdAfterModel = false, chunk = latestChunk) {
+                if (finding.kind === 'word' && finding.incomplete && prompt !== 'wait') prompt = 'unclear';
+                const clipUrl = await wordClip(finding, chunk);
+                if (signal.aborted || current.current !== take) return;
                 traceQuranLab(`correction v=${verse} w=${finding.word} kind=${finding.kind} prompt=${prompt}`);
                 fromWord = cursor = finding.word;
                 displayedVerse.current = verse;
                 passage?.onVerse(verse, true);
-                correction = { finding, prompt:holdAfterModel ? 'wait' : prompt, holdAfterModel };
+                correction = { finding, prompt:holdAfterModel ? 'wait' : prompt, holdAfterModel, clipUrl };
                 update('correction');
-                captureClipFor(verse, finding, latestChunk, true);
             }
             async function pauseForCorrection(finding: PracticeFinding, prompt: Correction['prompt'] = 'listen') {
                 if (nonStop && !repeat) {
@@ -682,7 +716,7 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                     clearTimeout(take.timer);
                     await within(take.session.cancel(), 5_000, 'analysis_timeout', signal);
                     take.session = undefined;
-                    presentCorrection(finding, prompt);
+                    await presentCorrection(finding, prompt);
                     endTake();
                 } catch (error) {
                     fail(error);
@@ -698,7 +732,7 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 if (!gap) return;
                 const word = segment.word + gap.word - 1;
                 if (word <= expected.wordCount && !(skipWordIssue && verse===ayah && word===resumeFrom)) {
-                    return { kind:'word', word, label:gap.incomplete?'Mot omis ou incomplet':label };
+                    return { kind:'word', word, incomplete:gap.incomplete, label:gap.incomplete?'Mot omis ou incomplet':label };
                 }
             }
 
@@ -724,7 +758,7 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                     const finding=diagnosis?.findings.find(item=>item.unit===1 && (item.check==='vowel_sub'||item.check==='vowel_del'));
                     if (finding) {
                         const {unit,word}=window.target;
-                        void pauseForCorrection(describeFinding({...finding,unit,word},sites.map(site=>site.id),model.tokenName));
+                        void pauseForCorrection(describeFinding({...finding,unit,word},sites,model.tokenName));
                     } else if (latestChunk) readChunk(latestChunk);
                 });
             }
@@ -750,7 +784,8 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                         result = repeatVerdict(chunk.sounds,true,false);
                     }
                     if (result.status === 'repeat') {
-                        void pauseForCorrection(('finding' in result?result.finding:undefined)??correction.finding,'repeat');
+                        const next = ('finding' in result ? result.finding : undefined) ?? correction.finding;
+                        void pauseForCorrection(next,retryPrompt(correction.finding,next));
                         return;
                     }
                     if (result.status !== 'matched') {
@@ -778,13 +813,15 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 const stableSounds = remaining.slice(0, settled);
                 const lastSpokenEarly = remaining.at(-1);
                 const pauseMsEarly = lastSpokenEarly && chunk.endMs !== undefined ? chunk.endMs - lastSpokenEarly.lastMs : 0;
+                if (!trackOnly && pauseMsEarly < 1050 && skippedEnding(chunk.sounds, chunk.settled, 2)
+                    && !skippedEnding(chunk.sounds, chunk.settled)) return;
                 // 1. Live Lahn (letter/vowel) & Tajwid FIRST so mispronounced words are NEVER misclassified as "Mot oublié"!
                 const liveLahnOrTajwid = trackOnly ? undefined : (phoneticFinding(chunk, end, boundary != null) ?? tajwidFinding(chunk, end));
                 const liveOmission = (trackOnly || liveLahnOrTajwid) ? undefined : (omissionFinding(stableSounds)
                     ?? (omissions === 'strict' && pauseMsEarly >= 500 && remaining.length > stableSounds.length
                         ? omissionFinding(remaining)
                         : undefined));
-                const finding = trackOnly ? undefined : (liveLahnOrTajwid ?? liveOmission ?? skippedEnding(chunk.sounds, chunk.settled));
+                const finding = trackOnly ? undefined : withVerifiedEnding(liveLahnOrTajwid ?? liveOmission,chunk.sounds,chunk.settled);
                 if (finding) {
                     void pauseForCorrection(finding);
                     if (!nonStop) return;
@@ -916,10 +953,9 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                 const advanceToNextAt = (nextStartInChunk: number) => {
                     const finalIssue = trackOnly
                         ? undefined
-                        : (phoneticFinding(chunk, nextStartInChunk, true)
+                        : (withVerifiedEnding(phoneticFinding(chunk, nextStartInChunk, true)
                             ?? tajwidFinding(chunk, nextStartInChunk, true)
-                            ?? omissionFinding(chunk.sounds.slice(offset, nextStartInChunk))
-                            ?? skippedEnding(chunk.sounds, chunk.settled)
+                            ?? omissionFinding(chunk.sounds.slice(offset, nextStartInChunk)),chunk.sounds,chunk.settled)
                             ?? missingWordBefore(nextStartInChunk));
                     if (finalIssue) {
                         void pauseForCorrection(finalIssue);
@@ -1080,15 +1116,16 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                     const { sounds, heads } = await within(session.finish(), 22_000, 'analysis_timeout', signal);
                     take.session = undefined;
                     const finalChunk = { sounds, settled: sounds.length, firstFrame: 0, early: heads.inter1_log_probs,
-                        timing:heads.timing_log_probs, qalqalah:heads.attr_qalqalah };
+                        timing:heads.timing_log_probs, qalqalah:heads.attr_qalqalah, gem:heads.gem };
                     acoustics.update(finalChunk);
                     timing?.update(finalChunk);
                     if (gate && correction) {
                         const result = repeatVerdict(sounds,true,true);
                         if (result.status !== 'matched') {
                             const finding=('finding' in result?result.finding:undefined)??correction.finding;
-                            correction={ finding,prompt:result.status==='repeat'?'repeat':speech||sounds.length?'unclear':'wait' };
-                            update('correction');
+                            const prompt = result.status === 'repeat' ? retryPrompt(correction.finding,finding)
+                                : speech || sounds.length ? 'unclear' : 'wait';
+                            await presentCorrection(finding, prompt, false, finalChunk);
                             return;
                         }
                         acceptWord(result.consumed, result.consumed === sounds.length ? sounds[result.consumed - 1]?.lastMs : undefined);
@@ -1104,15 +1141,14 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                         const boundary = boundaryAt(sounds,sounds.length,offset);
                         const end = boundary ? offset + boundary.offset : sounds.length;
                         const heard = sounds.slice(offset,end);
-                        const finding = trackOnly ? undefined : (phoneticFinding(finalChunk, end, true)
+                        const finding = trackOnly ? undefined : withVerifiedEnding(phoneticFinding(finalChunk, end, true)
                             ?? tajwidFinding(finalChunk, end, true)
-                            ?? omissionFinding(heard)
-                            ?? skippedEnding(sounds, sounds.length));
+                            ?? omissionFinding(heard),sounds,sounds.length);
                         if (finding) {
                             if (nonStop) {
                                 recordPassive(finding);
                             } else {
-                                presentCorrection(finding, 'listen', holdAfterModel);
+                                await presentCorrection(finding, 'listen', holdAfterModel);
                                 return;
                             }
                         }
@@ -1122,7 +1158,7 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                             if (nonStop) {
                                 recordPassive(opening);
                             } else {
-                                presentCorrection(opening, 'listen', holdAfterModel);
+                                await presentCorrection(opening, 'listen', holdAfterModel);
                                 return;
                             }
                         }
@@ -1167,7 +1203,7 @@ export function useQuranLabPractice({ surah, ayah: selectedAyah, surahLength, wo
                                 allowExperimental: experimental, timingRules, annotations: matchQuranLabAnnotations(row, reference.units) }, signal)
                             : { status: 'unsupported', findings: [], checks: [] };
                     const findings = canLocate ? [...diagnosis.findings].sort((a, b) => a.unit - b.unit)
-                        .map(finding => describeFinding(finding, sites.map(site=>site.id), model.tokenName)) : [];
+                        .map(finding => describeFinding(finding, sites, model.tokenName)) : [];
                     update('done', { diagnosis: canLocate || diagnosis.status !== 'checked'
                         ? diagnosis : { status: 'insufficient', findings: [], checks: [] }, findings });
                 } catch (error) {

@@ -7,6 +7,7 @@ import {
 } from '../../lib/webCoachVoiceDirector';
 import type { PracticeFinding } from './pronunciationFeedback';
 import { localizedFindingTitle, type MemoryLang } from './memorizationI18n';
+import { highlightTargetLetter } from './CoachCorrectionSheet';
 import './WebSheikhStage.css';
 
 export function WebSheikhStage({
@@ -14,6 +15,7 @@ export function WebSheikhStage({
     onChangeLang,
     finding,
     wordText,
+    uncertainText,
     userClipUrl,
     onCompare,
     onReplay,
@@ -25,6 +27,7 @@ export function WebSheikhStage({
     onChangeLang: (l: MemoryLang) => void;
     finding?: PracticeFinding | null;
     wordText?: string;
+    uncertainText?: string;
     userClipUrl?: string;
     onCompare?: () => void;
     onReplay?: () => void;
@@ -87,15 +90,16 @@ export function WebSheikhStage({
                 <div className={`web-sheikh-banner${isTajwid ? ' is-tajwid' : ''}`} role="status">
                     <div className="web-sheikh-banner-info">
                         <div className="web-sheikh-banner-head">
-                            <span>{localizedFindingTitle(finding, lang)}</span>
+                            <span>{uncertainText || localizedFindingTitle(finding, lang)}</span>
                             {wordText && (
                                 <span className="web-sheikh-banner-word" lang="ar" dir="rtl">
-                                    {wordText}
+                                    {finding.kind === 'word' || uncertainText ? wordText :
+                                        highlightTargetLetter(wordText, finding.letter, isTajwid ? 'ql-letter-tajwid' : 'ql-letter-lahn')}
                                 </span>
                             )}
                         </div>
                         <p className="web-sheikh-banner-desc">
-                            {detailedFindingExplanation(finding, wordText || '', lang)}
+                            {uncertainText ? null : detailedFindingExplanation(finding, wordText || '', lang)}
                         </p>
                     </div>
                     <div className="web-sheikh-banner-actions">

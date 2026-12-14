@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Gauge, Mic, Pause, Play, Repeat, UserRound, X } from 'lucide-react';
 import { CHAPTERS } from '../../lib/interactiveMushaf/model';
-import { MUSHAF_RECITERS, getAudioUrl, mushafReciter } from '../../lib/quranApi';
+import { MUSHAF_RECITERS, mushafReciter } from '../../lib/quranApi';
 import { excerpt, mushafWordCount, playClip, type RecallClip } from './recallPlayback';
 import './WordLoopDock.css';
 
@@ -103,7 +103,7 @@ export function WordLoopDock({
             el.muted = true;
             el.src = SILENT_WAV;
             void el.play().then(() => {
-                el.pause();
+                if (el.src === SILENT_WAV) el.pause();
                 el.muted = false;
             }).catch(() => {
                 el.muted = false;
@@ -205,25 +205,13 @@ export function WordLoopDock({
                     const count = Math.max(1, mushafWordCount(lo.surah, a));
                     const firstW = a === lo.ayah ? Math.min(lo.word, count) : 1;
                     const lastW = a === hi.ayah ? Math.min(hi.word, count) : count;
-                    try {
-                        const clip = await excerpt(lo.surah, a, count, firstW, lastW, quranComId);
-                        clips.push(clip);
-                    } catch {
-                        // Fallback to full verse recitation of the user's chosen reciter (never choppy individual words!)
-                        const ch = CHAPTERS[lo.surah - 1];
-                        if (ch) {
-                            clips.push({
-                                url: getAudioUrl(chosenReciter.id, ch.offset + a),
-                                from: 0,
-                                label: `${ch.latin} ${lo.surah}:${a}`,
-                                verseKey: `${lo.surah}:${a}`,
-                            });
-                        }
-                    }
+                    // An unavailable boundary must never expand a word loop to a
+                    // whole verse or silently drop a verse in the middle.
+                    clips.push(await excerpt(lo.surah, a, count, firstW, lastW, quranComId));
                 }
             }
         } catch {
-            // handled below
+            clips.length = 0;
         }
 
         if (myRun !== runIdRef.current) return;
@@ -236,6 +224,7 @@ export function WordLoopDock({
         }
 
         const audio = ensureAudio();
+        audio.muted = false;
         let tour = 0;
 
         while (myRun === runIdRef.current && !ctrl.signal.aborted) {
@@ -272,7 +261,7 @@ export function WordLoopDock({
                 await new Promise(r => window.setTimeout(r, 380));
             }
 
-            if (!hasMore) break;
+            if (repeatsRef.current !== 0 && tour >= repeatsRef.current) break;
         }
 
         if (myRun === runIdRef.current) {

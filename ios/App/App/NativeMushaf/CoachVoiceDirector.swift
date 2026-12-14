@@ -124,8 +124,56 @@ final class CoachVoiceDirector: NSObject, ObservableObject, AVAudioPlayerDelegat
         await playDing()
     }
 
-    func speakCorrection(for finding: RawTeacherFinding, attempt: Int) async {
+    private static let frenchGuidance: [String: [String]] = {
+        guard let url = Bundle.main.url(forResource: "guidance-fr", withExtension: "json", subdirectory: "TajwidData/CoachAudio"),
+              let data = try? Data(contentsOf: url),
+              let entries = try? JSONDecoder().decode([String: [String]].self, from: data) else { return [:] }
+        return entries
+    }()
+
+    private func guidanceKey(_ finding: RawTeacherFinding) -> String {
+        let value = finding.brainFinding
+        switch value.kind {
+        case .word: return value.incomplete ? "incomplete" : "omitted"
+        case .letter:
+            if value.check == "cons_del" { return "letter_missing" }
+            return finding.expectedGlyph == "ث" ? "tha" : "letter"
+        case .qalqalah: return "qalqala"
+        case .shadda: return "shadda"
+        case .haraka:
+            if value.check == "vowel_ins" { return "extra_vowel" }
+            let names = [31:"a",32:"i",33:"ou"]
+            if let target = names[value.expected ?? -1] {
+                if value.check == "vowel_del" { return "missing_" + target }
+                if value.check == "vowel_sub", let heard = names[value.heard ?? -1], heard != target {
+                    return heard + "_" + target
+                }
+            }
+            if finding.correctedLetter { return "letter_fixed" }
+            return [31:"fatha",32:"kasra",33:"damma"][value.expected ?? -1] ?? "vowel"
+        case .madd:
+            if finding.correctedVowel { return "vowel_now_long" }
+            if value.check == "short_to_long" { return "madd_long" }
+            if let heard = value.heard, let maximum = value.counts?.max(), heard > maximum { return "madd_long" }
+            return value.counts == [2] ? "madd_two" : "madd_short"
+        }
+    }
+
+    func speakCorrection(for finding: RawTeacherFinding, attempt: Int, unclear: Bool = false) async {
         prepareForNewSequence()
+        let referenceCue = finding.referenceVowelForRetry.flatMap { [31:"fatha",32:"kasra",33:"damma"][$0] }
+        let isUnclear = unclear || finding.uncertainTake
+        let key = isUnclear ? (finding.brainFinding.incomplete ? "unclear_onset" : (referenceCue ?? "unclear")) : guidanceKey(finding)
+        if language == .fr, let lines = Self.frenchGuidance[key], lines.count == 2 {
+            let index = unclear ? max(0, attempt - 1) % lines.count : (attempt > 0 ? 1 : 0)
+            subtitleText = lines[index]
+            await playCue(named: "guide_\(key)_\(index + 1)")
+            guard !isCancelled && !Task.isCancelled else { return }
+            await playReciterWord(surah: finding.surah, ayah: finding.ayah, wordInAyah: finding.wordInAyah)
+            guard !isCancelled && !Task.isCancelled else { return }
+            await playDing()
+            return
+        }
 
         if attempt == 0 {
             let cueKey: String

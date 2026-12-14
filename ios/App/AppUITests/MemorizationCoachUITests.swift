@@ -46,30 +46,45 @@ final class MemorizationCoachUITests: XCTestCase {
     }
 
     private func safeReadout(_ app: XCUIApplication, surahPrefix: String, maxCheckAyah: Int = 10) -> (text: String, ayah: Int?, micListeningInCorrection: Bool) {
-        var parts: [String] = []
-        var ayah: Int? = nil
-        var micInCorrection = false
+        // Read a single snapshot. The correction disappears while the coach
+        // resumes, so separate lookups can fail between exists and label.
+        guard let snapshot = try? app.snapshot() else { return ("", nil, false) }
+        var pending = snapshot.children
+        var texts: [any XCUIElementSnapshot] = []
+        while let node = pending.popLast() {
+            if node.elementType == .staticText { texts.append(node) }
+            pending.append(contentsOf: node.children)
+        }
 
-        for a in 1...maxCheckAyah {
-            let ref = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "\(surahPrefix)\(a))")).firstMatch
-            if ref.exists {
-                ayah = a
-                parts.append("\(surahPrefix)\(a))")
-                break
+        var parts: [String] = []
+        var micInCorrection = texts.contains { $0.identifier == "coach-retry-ready" }
+        if let diagnosis = texts.first(where: { $0.identifier.hasPrefix("coach-diagnosis-") }) {
+            parts += [diagnosis.identifier, diagnosis.label]
+            if let detail = texts.first(where: { $0.identifier == "coach-specific-instruction" }) {
+                parts.append(detail.label)
+                if let evidence = detail.value as? String, !evidence.isEmpty { parts.append(evidence) }
             }
+        }
+
+        let current = texts.first(where: { $0.identifier == "coach-current-verse" })
+        var ayah = current.flatMap { currentAyahFromRef($0.label) }
+        if ayah == nil {
+            ayah = (1...maxCheckAyah).first { a in
+                texts.contains { $0.label.localizedCaseInsensitiveContains("\(surahPrefix)\(a))") }
+            }
+        }
+        if let ayah { parts.append("\(surahPrefix)\(ayah))") }
+        if let trace = current?.value as? String, !trace.isEmpty,
+           ProcessInfo.processInfo.environment["QC_VOICE_TRACE"] == "1" {
+            parts.append("settled=" + trace)
         }
 
         for keyword in [
             "Mot omis", "Faute", "Lettre incorrecte", "Voyelle", "Qalqala", "Madd", "Chadda",
             "Relis cette partie", "Répète le mot", "Écoute la prononciation", "Réouverture", "Mot validé", "Bilan de la séance", "Audio indisponible"
-        ] {
-            let match = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", keyword)).firstMatch
-            if match.exists {
-                parts.append(keyword)
-                if keyword == "Relis cette partie" || keyword == "Répète le mot" || keyword == "Audio indisponible" {
-                    micInCorrection = true
-                }
-            }
+        ] where texts.contains(where: { $0.label.localizedCaseInsensitiveContains(keyword) }) {
+            parts.append(keyword)
+            if keyword == "Relis cette partie" || keyword == "Audio indisponible" { micInCorrection = true }
         }
         return (parts.joined(separator: " | "), ayah, micInCorrection)
     }
@@ -105,6 +120,7 @@ final class MemorizationCoachUITests: XCTestCase {
 
         let app = XCUIApplication()
         app.launchArguments = ["-qcStartPath", startPath]
+        if env["QC_VOICE_TRACE"] == "1" { app.launchEnvironment["QC_VOICE_TRACE"] = "1" }
 
         app.launch()
         NSLog("[UITEST] APP_LAUNCHED path=%@", startPath)
@@ -124,6 +140,15 @@ final class MemorizationCoachUITests: XCTestCase {
         let entryDeadline = Date().addingTimeInterval(20)
         while Date() < entryDeadline {
             dismissSystemPermissionIfPresent()
+            if mode == "teacher" {
+                let start = app.buttons["Commencer la récitation"].firstMatch
+                if start.exists && app.buttons["Maître"].exists {
+                    modeButton = start
+                    break
+                }
+                let recite = app.buttons["Réciter"].firstMatch
+                if !start.exists && recite.exists { safeTap(recite); continue }
+            }
             if let inlineMode = findButton(app, matching: targetLabels, timeout: 0.4) {
                 NSLog("[UITEST] INLINE_DUO_MENU_DETECTED")
                 attachScreenshot("01_mushaf_duo_inline")
@@ -194,7 +219,7 @@ final class MemorizationCoachUITests: XCTestCase {
         while Date() < end {
             let hasSkip = app.buttons["Passer"].exists || app.buttons["Skip"].exists || app.buttons["تخطي"].exists
             let hasStop = stopLabels.contains { app.buttons[$0].exists }
-            let hasSummary = app.buttons["Terminer"].exists || app.buttons["Done"].exists || app.buttons["تم"].exists
+            let hasSummary = app.staticTexts["Séance enregistrée"].exists || app.buttons["Terminer"].exists || app.buttons["Done"].exists || app.buttons["تم"].exists
 
             let currentState: String
             if hasSummary {
@@ -228,7 +253,7 @@ final class MemorizationCoachUITests: XCTestCase {
                 lastMicPromptedInCorr = false
             }
 
-            if currentState != lastState || (!info.text.isEmpty && info.text != lastReadout) {
+            if currentState != lastState || info.text != lastReadout {
                 NSLog("[UITEST] STATE=%@ (prev=%@) corr=%d resume=%d maxAyah=%d readout=%@",
                       currentState, lastState, correctionCount, resumeCount, maxAyahSeen, info.text)
                 if currentState != lastState {
@@ -246,6 +271,10 @@ final class MemorizationCoachUITests: XCTestCase {
         if !sawSummary, let stop = findButton(app, matching: stopLabels, timeout: 2) {
             NSLog("[UITEST] TAPPING_STOP")
             safeTap(stop)
+            if mode == "teacher" && app.staticTexts["Séance enregistrée"].waitForExistence(timeout: 3) {
+                sawSummary = true
+                attachScreenshot("teacher_session_saved")
+            }
             let doneBtn = findButton(app, matching: ["Terminer", "Done", "تم"], timeout: 6)
             if doneBtn != nil {
                 sawSummary = true

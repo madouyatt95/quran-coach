@@ -117,6 +117,7 @@ export function useMushafAudio({
     const passageCompleteRef = useRef(false);
     const [audioError, setAudioError] = useState<string | null>(null);
     const playRequest = useRef(0);
+    const completedPlayback = useRef(-1);
     const [stopAt,setStopAtState]=useState<number|null>(null);
     const stopAtRef=useRef<number|null>(null);
     const setStopAt=useCallback((value:number|null)=>{stopAtRef.current=value;setStopAtState(value);},[]);
@@ -418,8 +419,12 @@ export function useMushafAudio({
     useEffect(() => {
         if (!audioRef.current) return;
         const audio = audioRef.current;
-        const handleEnded = () => {
-            if(recitation.current.current||playingIndexRef.current<0||passageCompleteRef.current)return;
+        const handleEnded = (event: Event) => {
+            // A pending end from the old URL may arrive after a word cut or a manual seek.
+            if ((event.isTrusted && !audio.ended) || !sessionActive.current || shouldAutoPlay.current || !preparedVerse.current) return;
+            if (recitation.current.current || playingIndexRef.current < 0 || passageCompleteRef.current ||
+                completedPlayback.current === playRequest.current) return;
+            completedPlayback.current = playRequest.current;
             const verse = (passageQueue.current ?? pageAyahsRef.current)[playingIndexRef.current];
             if (verse && verse.surah === currentSurahRef.current && verse.numberInSurah === currentAyahRef.current)
                 useListeningEvidenceStore.getState().recordVerse(verse.surah, verse.numberInSurah, 'mushaf');
@@ -438,10 +443,14 @@ export function useMushafAudio({
         const clear=()=>{if(timer)clearTimeout(timer);timer=undefined;};
         const tick=()=>{
             clear();const cuts=cutsRef.current,range=passageRef.current;
-            if(!cuts||!range||element.paused||passageCompleteRef.current||currentAyahRef.current!==range.endAyah)return;
-            const remaining=(cuts.endTime-element.currentTime)/element.playbackRate;
-            if(remaining<=.015){element.pause();playNextAyahRef.current();}
-            else timer=setTimeout(tick,Math.max(10,remaining*1000));
+            if (!cuts || !range || element.paused || element.seeking || passageCompleteRef.current ||
+                completedPlayback.current === playRequest.current || currentAyahRef.current !== range.endAyah) return;
+            const remaining = (cuts.endTime - element.currentTime) / element.playbackRate;
+            if (remaining <= .015) {
+                completedPlayback.current = playRequest.current;
+                element.pause();
+                playNextAyahRef.current();
+            } else timer = setTimeout(tick, Math.max(10, remaining * 1000));
         };
         const events=['timeupdate','play','seeked','ratechange'];events.forEach(event=>element.addEventListener(event,tick));element.addEventListener('pause',clear);
         return()=>{clear();events.forEach(event=>element.removeEventListener(event,tick));element.removeEventListener('pause',clear);};

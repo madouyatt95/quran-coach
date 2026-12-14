@@ -1,8 +1,43 @@
 import type { PracticeFinding } from '../components/Hifdh/pronunciationFeedback';
 import type { MemoryLang } from '../components/Hifdh/memorizationI18n';
 import { quranWordAudioUrl } from './interactiveMushaf/model';
-import { getAudioUrl } from './quranApi';
-import chapters from './interactiveMushaf/chapters.json';
+
+
+import frenchCues from '../../ios/App/App/TajwidData/CoachAudio/guidance-fr.json';
+
+export function frenchGuidance(finding: PracticeFinding, retry = false, unclear = false) {
+    function category(): keyof typeof frenchCues {
+        if (finding.kind === 'word' && finding.incomplete) return 'unclear_onset';
+        if (unclear) {
+            const vowel = finding.kind === 'word' ? undefined : finding.referenceVowelForRetry;
+            return ({31:'fatha',32:'kasra',33:'damma'} as const)[vowel as 31|32|33] ?? 'unclear';
+        }
+        if (finding.kind === 'word') return finding.incomplete ? 'incomplete' : 'omitted';
+        if (finding.kind === 'qalqalah') return 'qalqala';
+        if (finding.kind === 'shadda') return 'shadda';
+        if (finding.kind === 'letter') {
+            if (finding.check === 'cons_del') return 'letter_missing';
+            return finding.targetGlyph === 'ث' ? 'tha' : 'letter';
+        }
+        if (finding.kind === 'haraka') {
+            if (finding.correctedLetter) return 'letter_fixed';
+            if (finding.check === 'vowel_ins') return 'extra_vowel';
+            const vowels: Record<number, string> = {31:'a',32:'i',33:'ou'};
+            const target = vowels[finding.expected ?? -1];
+            const heard = vowels[finding.heard ?? -1];
+            const cue = finding.check === 'vowel_del' ? 'missing_' + target
+                : finding.check === 'vowel_sub' ? heard + '_' + target : '';
+            if (Object.hasOwn(frenchCues, cue)) return cue as keyof typeof frenchCues;
+            return ({31:'fatha',32:'kasra',33:'damma'} as const)[finding.expected as 31|32|33] ?? 'vowel';
+        }
+        if (finding.correctedVowel) return 'vowel_now_long';
+        if (finding.check === 'short_to_long' || (finding.counts?.length && finding.heard !== undefined && finding.heard > Math.max(...finding.counts))) return 'madd_long';
+        return finding.counts?.length === 1 && finding.counts[0] === 2 ? 'madd_two' : 'madd_short';
+    }
+    const key = category();
+    const index = Number(retry && !(unclear && key !== 'unclear'));
+    return { file: `guide_${key}_${index + 1}`, text: frenchCues[key][index] };
+}
 
 export type WebCoachStyle = 'sheikh' | 'classic';
 export type CoachClipKey =
@@ -60,9 +95,7 @@ export function clipKeyForFinding(finding: PracticeFinding): CoachClipKey {
     if (finding.kind === 'qalqalah') return 'qalqala';
     if (finding.kind === 'shadda') return 'shadda';
     if (finding.kind === 'madd') {
-        const expected = finding.counts?.[0] ?? 4;
-        const heard = finding.heard ?? 0;
-        if (finding.check === 'short_to_long' || heard > expected) return 'madd_long';
+        if (finding.check === 'short_to_long' || (finding.counts?.length && finding.heard !== undefined && finding.heard > Math.max(...finding.counts))) return 'madd_long';
         return 'madd_short';
     }
     return 'letter';
@@ -70,6 +103,8 @@ export function clipKeyForFinding(finding: PracticeFinding): CoachClipKey {
 
 export function detailedFindingExplanation(finding: PracticeFinding, wordText: string, lang: MemoryLang): string {
     if (finding.kind === 'word') {
+        if (finding.incomplete) return lang === 'fr' ? 'Son incomplet. Redis le mot en entier.' :
+            lang === 'en' ? 'Incomplete sound. Say the entire word again.' : 'أعد الكلمة كاملة.';
         if (lang === 'en') return `Skipped word « ${wordText} » — listen and repeat it.`;
         if (lang === 'ar') return `كلمة ناقصة « ${wordText} » — استمع ثم كررها.`;
         return `Mot omis « ${wordText} » — écoute puis répète-le.`;
@@ -94,6 +129,18 @@ export function detailedFindingExplanation(finding: PracticeFinding, wordText: s
     if (finding.kind === 'haraka') {
         const exp = finding.targetGlyph || finding.target;
         const obs = finding.observedGlyph || finding.observed;
+        if (finding.check === 'vowel_ins') {
+            if (lang === 'en') return 'Connect the consonants without adding a vowel.';
+            if (lang === 'ar') return 'صِل الحرفين من غير إضافة حركة.';
+            return 'Enchaîne sans ajouter de voyelle' + (finding.letter ? ' après « ' + finding.letter + ' ».' : '.');
+        }
+        if (lang === 'fr') {
+            const names: Record<number,string> = {31:'a',32:'i',33:'ou'};
+            const target = names[finding.expected ?? -1], heard = names[finding.heard ?? -1];
+            const letter = finding.letter ? 'Sur « ' + finding.letter + ' », ' : '';
+            if (target && finding.check === 'vowel_del') return letter + 'fais entendre le « ' + target + ' » bref qui manque.';
+            if (target && heard && heard !== target) return letter + 'remplace le « ' + heard + ' » par un « ' + target + ' » bref.';
+        }
         if (finding.check === 'vowel_del') {
             if (lang === 'en') return `Missing vowel « ${exp} » — pronounce it clearly.`;
             if (lang === 'ar') return `حركة ناقصة « ${exp} » — أتمّها بوضوح.`;
@@ -109,16 +156,21 @@ export function detailedFindingExplanation(finding: PracticeFinding, wordText: s
         return `Attention à la voyelle (${exp}) sur ce mot.`;
     }
     if (finding.kind === 'madd') {
-        const exp = finding.counts?.[0] ?? 4;
-        const heard = finding.heard ?? 0;
-        if (finding.check === 'short_to_long' || heard > exp) {
+        // short_to_long and long_to_short carry phoneme IDs, not time counts.
+        const counts = finding.check === 'madd' ? finding.counts : undefined;
+        const heard = finding.heard;
+        if (counts?.length && heard !== undefined && lang === 'fr') {
+            const where = finding.letter ? ' sur « ' + finding.letter + ' »' : '';
+            return heard + ' temps estimés' + where + '. Vise ' + counts.join(' ou ') + ' temps.';
+        }
+        if (finding.check === 'short_to_long' || (counts?.length && heard !== undefined && heard > Math.max(...counts))) {
             if (lang === 'en') return `Vowel too long — keep this vowel short.`;
             if (lang === 'ar') return `مدّ زائد — قصّر هذه الحركة.`;
             return `Voyelle trop longue — raccourcis cette voyelle.`;
         }
-        if (lang === 'en') return `Madd too short (${heard}/${exp} counts) — hold the vowel longer.`;
-        if (lang === 'ar') return `المدّ قصير (${heard}/${exp} حركات) — أطِل المدّ.`;
-        return `Madd trop court (${heard} sur ${exp} temps) — allonge bien la voyelle.`;
+        if (lang === 'en') return 'Hold the vowel longer.';
+        if (lang === 'ar') return 'أطِل المدّ.';
+        return 'Prolonge la voyelle' + (finding.letter ? ' sur « ' + finding.letter + ' ».' : '.');
     }
     if (finding.kind === 'qalqalah') {
         const exp = finding.targetGlyph || finding.letter || '';
@@ -211,7 +263,10 @@ class WebCoachVoiceDirector {
         this.emit({ subtitle });
     }
 
+    private cancelPlayback?: () => void;
+
     stop() {
+        this.cancelPlayback?.();
         this.runId += 1;
         if (this.raf) {
             cancelAnimationFrame(this.raf);
@@ -252,6 +307,8 @@ class WebCoachVoiceDirector {
             const done = (ok: boolean) => {
                 if (settled) return;
                 settled = true;
+                window.clearTimeout(timeout);
+                this.cancelPlayback = undefined;
                 el.onended = null;
                 el.onerror = null;
                 if (this.raf) {
@@ -264,15 +321,13 @@ class WebCoachVoiceDirector {
                 resolve(ok);
             };
 
-            const timeout = window.setTimeout(() => done(false), 12_000);
-            el.onended = () => {
-                window.clearTimeout(timeout);
-                done(true);
-            };
-            el.onerror = () => {
-                window.clearTimeout(timeout);
+            const timeout = window.setTimeout(() => {
+                el.pause();
                 done(false);
-            };
+            }, 12_000);
+            this.cancelPlayback = () => done(false);
+            el.onended = () => done(true);
+            el.onerror = () => done(false);
 
             const startMouthLoop = () => {
                 if (!animateMouth) return;
@@ -293,8 +348,7 @@ class WebCoachVoiceDirector {
                 .play()
                 .then(() => {
                     this.primed = true;
-                    if (myRun !== this.runId) {
-                        el.pause();
+                    if (settled || myRun !== this.runId) {
                         done(false);
                         return;
                     }
@@ -329,9 +383,9 @@ class WebCoachVoiceDirector {
         ayah,
         wordPosition,
         wordText,
-        reciterId,
         lang,
         isRetry,
+        unclear,
         speakExplanation,
     }: {
         finding: PracticeFinding;
@@ -339,42 +393,41 @@ class WebCoachVoiceDirector {
         ayah: number;
         wordPosition: number;
         wordText: string;
-        reciterId: string;
         lang: MemoryLang;
         isRetry: boolean;
+        unclear?: boolean;
         speakExplanation: boolean;
     }): Promise<boolean> {
         this.stop();
         const myRun = this.runId;
-        const explanation = detailedFindingExplanation(finding, wordText, lang);
+        const cue = lang === 'fr' && speakExplanation ? frenchGuidance(finding, isRetry, unclear) : undefined;
+        const explanation = cue?.text ?? (unclear
+            ? {fr:'Redis le mot en entier.',en:'Say the whole word again.',ar:'أعد الكلمة كاملة.'}[lang]
+            : detailedFindingExplanation(finding, wordText, lang));
         this.emit({ subtitle: explanation });
 
         // 1. Sheikh explains clearly what went wrong (in FR / EN / AR)
         if (speakExplanation) {
-            const clipKey: CoachClipKey = isRetry ? 'retry' : clipKeyForFinding(finding);
+            const clipKey: CoachClipKey = isRetry || unclear ? 'retry' : clipKeyForFinding(finding);
             const maxVar = CLIP_VARIANTS[clipKey] ?? 1;
             const pick = 1 + Math.floor(Math.random() * maxVar);
-            await this.playAudioUrl(`/coach-audio/${lang}/${clipKey}_${pick}.m4a`, myRun, true);
+            const file = cue?.file ?? `${clipKey}_${pick}`;
+            await this.playAudioUrl(`/coach-audio/${lang}/${file}.m4a`, myRun, true);
             if (myRun !== this.runId) return false;
             await new Promise(r => window.setTimeout(r, 140));
             if (myRun !== this.runId) return false;
         }
 
-        // 2. Systematically pronounce the target word via Quran.com WBW CDN, with EveryAyah fallback!
-        const verseKey = `${surah}:${ayah}`;
-        const wordUrl = quranWordAudioUrl(verseKey, wordPosition);
-        let playedModel = false;
-        if (wordUrl) {
-            playedModel = await this.playAudioUrl(wordUrl, myRun, speakExplanation);
-        }
-        if (!playedModel && myRun === this.runId) {
-            const ch = chapters[surah - 1];
-            if (ch) {
-                const verseUrl = getAudioUrl(reciterId, ch.offset + ayah);
-                playedModel = await this.playAudioUrl(verseUrl, myRun, speakExplanation);
-            }
-        }
-        return playedModel;
+        // A missing word recording must never turn a correction into a full verse.
+        const wordUrl = quranWordAudioUrl(surah + ':' + ayah, wordPosition);
+        return wordUrl ? this.playAudioUrl(wordUrl, myRun, speakExplanation) : false;
+    }
+
+    async compareWord(clipUrl: string, wordUrl: string): Promise<boolean> {
+        this.stop();
+        const run = this.runId;
+        if (!await this.playAudioUrl(clipUrl, run, false) || run !== this.runId) return false;
+        return this.playAudioUrl(wordUrl, run, true);
     }
 
     async greet(lang: MemoryLang) {

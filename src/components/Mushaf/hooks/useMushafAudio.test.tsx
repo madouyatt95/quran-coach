@@ -7,6 +7,7 @@ import { useMushafAudio, type MushafAudioState } from './useMushafAudio';
 import {fetchVerseRecitation} from '../../../lib/verseRecitation';
 vi.mock('../../../lib/verseRecitation',()=>({fetchVerseRecitation:vi.fn().mockResolvedValue(null)}));
 import type { Ayah } from '../../../types';
+import {profileStorage} from '../../../lib/profileStorage';
 vi.mock('../../../lib/quranApi',()=>({mushafReciter:(r:string)=>({quranComId:r==='ar.husary'?6:7}),getAudioUrl:(_r:string,n:number)=>`https://audio.test/${n}.mp3`}));
 vi.mock('../../../lib/wordTimings',()=>({fetchWordTimings:vi.fn().mockResolvedValue(null)}));
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
@@ -206,4 +207,15 @@ it('does not claim matched captions when restoring a legacy session',async()=>{
  const saved=api.snapshot()!;delete saved.sourceMatched;
  await act(async()=>api.restoreSession(saved));expect(api.sourceMatchedVerse).toBeNull();
  expect(element.src).toBe(saved.url);
+});
+
+it('keeps the verse sequence when history cannot be written',async()=>{
+ const denied = vi.spyOn(profileStorage,'setItem').mockImplementation(()=>{throw new DOMException('No space','QuotaExceededError');});
+ await act(async()=>{api.startPassage(2,3,2);});
+ const heard=[api.currentAyahRef.current];
+ for(let i=0;i<3;i++){await ended(); heard.push(api.currentAyahRef.current);}
+ await ended();
+ expect(denied).toHaveBeenCalled();
+ expect(heard).toEqual([2,3,2,3]);
+ expect(api.passageComplete).toBe(true);
 });

@@ -10,12 +10,13 @@ import {readerPageScale,readerShowsSpread,READER_BASE_ZOOM,READER_PAPER_WIDTH} f
 import type {ReturnTypeOfLayout} from '../Pupitre/Pupitre';
 import '../Mushaf/InteractiveTajweed/InteractiveTajweedPage.css';
 
-export function RecallBook({surah,ayah,state,layout,onVerse,onHint,busy,onStudy,onNavigate,onSpread,onListenWords,onPlayFromWord,onSelectStart,activeWord,practiceVerse,practiceWord,autoZoom}:{
+export function RecallBook({surah,ayah,state,layout,onVerse,onHint,busy,onReviewHold,onStudy,onNavigate,onSpread,onListenWords,onPlayFromWord,onSelectStart,activeWord,practiceVerse,practiceWord,autoZoom}:{
     surah:number;ayah:number;state:(w:MushafWord)=>PageWordState;busy:boolean;onVerse:(a:number)=>void;
     layout:ReturnTypeOfLayout;
     onHint:(a:number,w:number)=>void;onStudy:()=>Promise<void>;onNavigate:(s:number,a:number)=>void;onSpread:(v:boolean)=>void;
     onListenWords:(s:number,a:number,start:number,end:number,count:number)=>void;
     onPlayFromWord:(s:number,a:number,position:number)=>void;
+    onReviewHold?: (word: MushafWord) => boolean;
     onSelectStart?: (word: MushafWord) => void;
     activeWord: string | null;
     practiceVerse: string | null;
@@ -193,7 +194,9 @@ export function RecallBook({surah,ayah,state,layout,onVerse,onHint,busy,onStudy,
         onPlayFromWord(s,a,w.kind==='end'?1:w.position);
     }
     async function openWord(pageNumber:number,w:MushafWord,verse:MushafWord[]){
-        if(busy||Date.now()<suppressUntilRef.current||!verse.length||state(w).masked)return;
+        if(Date.now()<suppressUntilRef.current||!verse.length||state(w).masked)return;
+        if(w.kind==='word' && onReviewHold?.(w))return;
+        if(busy)return;
         const [s,a]=w.verseKey.split(':').map(Number);
         const request=++studyRequest.current;
         await onStudy();

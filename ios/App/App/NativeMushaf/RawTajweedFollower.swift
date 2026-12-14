@@ -83,26 +83,26 @@ struct RawTeacherFinding: Identifiable, Equatable {
     let heardGlyph: String
     let timingCountLabel: String?
     let contextWords: [RawWordContextItem]
-    let userClipWav: Data?
+    var correctedVowel = false
+    var referenceVowelForRetry: Int? = nil
+    var correctedLetter = false
+    var uncertainTake = false
+    var retryCount = 0
+    var userClipWav: Data?
 
+    var displayTitle: String { uncertainTake ? "Son à réécouter" : headerTitle }
+    var displayDetail: String {
+        guard uncertainTake else { return detailText }
+        if retryCount >= 2, kind == .wordOmission, let index = contextWords.firstIndex(where: { $0.isTarget }), index > 0 {
+            return "Reprends avec le mot précédent, puis continue. « \(contextWords[index-1].text) \(wordText) »"
+        }
+        return "Je n’ai pas bien distingué ce passage. Redis le mot seul."
+    }
     var isTimingStyle: Bool { kind == .qalqalah || kind == .madd || kind == .shadda }
 
     static func == (lhs: RawTeacherFinding, rhs: RawTeacherFinding) -> Bool {
-        lhs.id == rhs.id && lhs.wordIndex == rhs.wordIndex && lhs.kind == rhs.kind
+        lhs.id == rhs.id && lhs.wordIndex == rhs.wordIndex && lhs.brainFinding == rhs.brainFinding
     }
-}
-
-struct BrainFindingSnapshot: Equatable {
-    let kind: FindingKind
-    let check: String
-    let unit: Int
-    let word: Int
-    let expected: Int?
-    let heard: Int?
-    let counts: [Int]?
-    let fromMs: Int?
-    let toMs: Int?
-    let incomplete: Bool
 }
 
 struct QuickSessionResult: Identifiable, Equatable {
@@ -194,13 +194,30 @@ final class VoiceRingBuffer: @unchecked Sendable {
         phase = idx - count
     }
 
-    func wavSlice(fromMs: Int, toMs: Int) -> Data? {
+    // Recheck only the current, already finished attempt. Never prepend
+    // the reference recording or a sample from the previous correction.
+    func isolatedAttempt(firstMs: Int, lastMs: Int) -> [Float]? {
+        let start = max(0, firstMs - 680) * 16
+        let stop = (lastMs + 260) * 16
+        guard (6400...48000).contains(stop - start) else { return nil }
+        lock.lock()
+        guard start >= Int(totalWritten) - capacity, stop <= totalWritten else { lock.unlock(); return nil }
+        let samples = (start..<stop).map { Float(buffer[$0 % capacity]) / 32768 }
+        lock.unlock()
+        let peak = samples.reduce(Float.zero) { max($0, abs($1)) }
+        guard peak > 0.002 else { return nil }
+        let gain = min(24, 0.8 / peak)
+        return samples.map { $0 * gain }
+    }
+
+    func wavSlice(fromMs: Int, toMs: Int, exact: Bool = false) -> Data? {
         lock.lock()
         let written = totalWritten
         if written < 800 { lock.unlock(); return nil }
         let oldest = max(Int64(0), written - Int64(capacity))
-        let reqStart = Int64(max(0, fromMs - 220)) * Int64(targetRate) / 1000
-        let reqEnd = Int64(max(fromMs + 450, toMs + 300)) * Int64(targetRate) / 1000
+        let reqStart = Int64(max(0, fromMs - (exact ? 0 : 220))) * Int64(targetRate) / 1000
+        let reqEnd = Int64(exact ? toMs : max(fromMs + 450, toMs + 300)) * Int64(targetRate) / 1000
+        if exact && (reqStart < oldest || reqStart >= written || reqEnd <= reqStart) { lock.unlock(); return nil }
         let start = max(oldest, min(reqStart, written - 800))
         let maxSamples = Int64(targetRate) * 45 / 10
         let end = min(written, max(start + 800, min(reqEnd, start + maxSamples)))
@@ -390,12 +407,29 @@ final class RawTajweedVoiceController: ObservableObject {
         let ref: PronunciationReference
         let sites: [PronunciationSite]
         let annotations: QuranLabAnnotations?
+        let stopEndings: [Int: WaqfEnding]
     }
 
     private var pageWords: [QvpWord] = []
     private var ayahQueue: [AyahBundle] = []
     private var currentAyahIdx: Int = 0
     private var currentFromRefWord: Int = 1
+    private var recentSounds: [HeardSound] = []
+    private(set) var acousticTestEvidence = ""
+    #if DEBUG
+    // Let the microphone UI test inspect missed detections as well as alerts.
+    // No PCM, persistence or network. Disabled on a normal launch.
+    private let traceSpeech = ProcessInfo.processInfo.environment["QC_VOICE_TRACE"] == "1"
+    @Published private(set) var testPhones = ""
+    private var letterTrace = ""
+    private func trace(_ chunk: PronunciationChunk) {
+        guard traceSpeech else { return }
+        let last = chunk.sounds.prefix(chunk.settled).suffix(36)
+        let text = last.map { "\($0.id)@\($0.firstMs):\(Int(($0.confidence ?? 0)*100))" }.joined(separator: ",")
+        let value = [letterTrace, timingCoach?.releaseTrace ?? "", timingCoach?.maddTrace ?? "", text].filter { !$0.isEmpty }.joined(separator: " ")
+        if testPhones != value { testPhones = value }
+    }
+    #endif
     private var omitUnitOnce: Int? = nil
     private var hifdhMaskMode: Bool = false
 
@@ -406,7 +440,7 @@ final class RawTajweedVoiceController: ObservableObject {
     private var watcher: LivePronunciationWatcher?
     private var timingCoach: TajwidTimingCoach?
     private var pace = TajwidPace()
-    private var checkedVowelUnits = Set<Int>()
+    private var checkedAcousticUnits = Set<Int>()
     private var examLoggedKeys = Set<String>()
     private var examFindings: [RawTeacherFinding] = []
     private var sessionStartTime = Date()
@@ -642,11 +676,19 @@ final class RawTajweedVoiceController: ObservableObject {
                 let ref = Phoneme.reference(from: refRes.units, wordBar: wordBar)
                 let sites = Phoneme.sites(from: refRes.units, wordBar: wordBar)
                 let ann = phoneticStore.annotations(surah: g.surah, ayah: g.ayah, expectedUnits: refRes.units)
+                let groupedSites = Dictionary(grouping: sites, by: \.word)
+                var stopEndings: [Int: WaqfEnding] = [:]
+                for (word, wordSites) in groupedSites {
+                    let printed = Phoneme.mapRefWordToPrinted(word: word, refWordCount: ref.wordCount, printedWordCount: g.words.count)
+                    guard g.words.indices.contains(printed - 1),
+                          let ending = WaqfEnding.atWord(wordSites, text: g.words[printed - 1].text, verseEnd: word == ref.wordCount) else { continue }
+                    stopEndings[ending.vowel.unit] = ending
+                }
                 queue.append(AyahBundle(
                     surah: g.surah, ayah: g.ayah,
                     qvpWords: g.words,
                     refUnits: refRes.units,
-                    ref: ref, sites: sites, annotations: ann
+                    ref: ref, sites: sites, annotations: ann, stopEndings: stopEndings
                 ))
             }
 
@@ -840,10 +882,24 @@ final class RawTajweedVoiceController: ObservableObject {
         }
     }
 
-    func skipCurrentFinding() {
+    func lastReviewableMistake(surah: Int, ayah: Int, word: Int) -> StoredCoachMistake? {
+        sessionMistakes.last { $0.surah == surah && $0.ayah == ayah && $0.word == word && $0.status != .dismissed }
+    }
+
+    func dismissLiveMistake(id: String) {
+        if finding?.id.uuidString == id {
+            skipCurrentFinding(dismissed: true)
+        } else if let i = sessionMistakes.firstIndex(where: { $0.id == id && $0.status != .dismissed }) {
+            sessionMistakes[i].status = .dismissed
+            notesCount = max(0, notesCount - 1)
+        }
+    }
+
+    func skipCurrentFinding(dismissed: Bool = false) {
         guard let f = finding else { return }
         if let mIdx = sessionMistakes.lastIndex(where: { $0.id == f.id.uuidString }) {
-            sessionMistakes[mIdx].status = .skipped
+            sessionMistakes[mIdx].status = dismissed ? .dismissed : .skipped
+            if dismissed { notesCount = max(0, notesCount - 1) }
         }
         workflowTask?.cancel(); workflowTask = nil
         coach.cancelAll()
@@ -955,6 +1011,29 @@ final class RawTajweedVoiceController: ObservableObject {
 
     /// 1-tap A/B word comparison: plays "Ta voix" -> 0.35s pause -> "Récitateur" automatically!
     func compareWordAB(for item: RawTeacherFinding) {
+        if finding?.id == item.id, !isStopping, ayahQueue.indices.contains(currentAyahIdx), let clip = item.userClipWav {
+            let bundle = ayahQueue[currentAyahIdx]
+            let stopComparison = comparePhase.isActive
+            stopVoiceCompare()
+            dispatchWorkflow { [weak self] in
+                guard let self else { return }
+                await self.teardownSession()
+                guard !Task.isCancelled, self.finding?.id == item.id else { return }
+                if !stopComparison {
+                    self.phase = .correctingAudio
+                    self.coach.prepareForNewSequence()
+                    self.comparePhase = .userVoice
+                    await self.coach.playUserClip(clip)
+                    guard !Task.isCancelled, self.finding?.id == item.id else { return }
+                    self.comparePhase = .reciter(verseIndex: 1, totalVerses: 1)
+                    await self.coach.playReciterWord(surah: item.surah, ayah: item.ayah, wordInAyah: item.wordInAyah)
+                }
+                guard !Task.isCancelled, self.finding?.id == item.id else { return }
+                self.comparePhase = .idle
+                await self.startRepeatValidationLoop(for: item, in: bundle, attempt: item.retryCount, listenOnly: true)
+            }
+            return
+        }
         if comparePhase.isActive {
             stopVoiceCompare()
             return
@@ -1125,7 +1204,7 @@ final class RawTajweedVoiceController: ObservableObject {
 
         acoustics.reset()
         frameWindow.reset()
-        checkedVowelUnits.removeAll()
+        checkedAcousticUnits.removeAll()
         timingCoach = TajwidTimingCoach(
             calibration: calibration,
             context: m.defaultContext,
@@ -1197,57 +1276,70 @@ final class RawTajweedVoiceController: ObservableObject {
                     let slicedU = Phoneme.remainingUnits(b.refUnits, wordBar: self.wordBar, fromWord: fromWord)
                     let r = Phoneme.reference(from: slicedU, wordBar: self.wordBar)
                     let s = Phoneme.sites(from: b.refUnits, wordBar: self.wordBar).filter { $0.word >= fromWord }
-                    let w = LivePronunciationWatcher(sites: s, omitUnit: self.omitUnitOnce, acoustics: self.acoustics)
+                    let w = LivePronunciationWatcher(sites: s, omitUnit: self.omitUnitOnce, acoustics: self.acoustics, frames: self.frameWindow)
                     return (b, r, s, w)
                 }
 
                 var vState = makeVerseState(activeIdx, fromWord: activeFromWord)
                 self.watcher = vState.watcher
                 var latestChunk: PronunciationChunk?
+                @MainActor func endingOmission(_ sounds: [HeardSound], minimumOpeningSounds: Int? = nil) -> BrainFinding? {
+                    guard activeIdx + 1 < self.ayahQueue.count else { return nil }
+                    let next = self.ayahQueue[activeIdx + 1]
+                    let opening = next.qvpWords.first?.text ?? ""
+                    guard next.surah == vState.bundle.surah,
+                          LivePronunciationDetectors.omittedBeforeNextVerse(
+                            current: vState.ref, next: next.ref, sounds: sounds,
+                            nextStartsWithWasl: Phoneme.beginsWithArticle(opening),
+                            minimumOpeningSounds: minimumOpeningSounds
+                          ) else { return nil }
+                    return BrainFinding(kind: .word, check: "word_del", unit: 0,
+                        word: vState.bundle.ref.wordCount, experimental: false)
+                }
 
                 for await rawChunk in session.chunks {
                     if Task.isCancelled || self.isStopping { break }
                     let chunk = Self.convertChunk(rawChunk)
                     latestChunk = chunk
+                    self.recentSounds = chunk.sounds
+                    #if DEBUG
+                    self.trace(chunk)
+                    #endif
                     self.frameWindow.update(chunk)
                     self.timingCoach?.update(chunk)
 
                     let lastSoundMs = chunk.sounds.last?.lastMs ?? 0
                     let pauseMs = max(0, chunk.endMs - lastSoundMs)
 
+                    if self.mode == .teacher, pauseMs < 1050 {
+                        let offset = activeIdx == initialIdx && verseSoundStart == 0
+                            ? LivePronunciationDetectors.pronunciationOnset(reference: vState.ref,
+                                sounds: chunk.sounds, settled: chunk.settled, allowOpeningFormula: allowFreeStart)
+                            : verseSoundStart
+                        let possible = Array(chunk.sounds.dropFirst(max(0, offset)))
+                        let stableCount = max(0, chunk.settled - offset)
+                        if endingOmission(possible, minimumOpeningSounds: 2) != nil &&
+                           endingOmission(Array(possible.prefix(stableCount))) == nil {
+                            // Wait for the next syllable to distinguish this
+                            // opening from a wrong consonant in the last word.
+                            continue
+                        }
+                    }
+
                     // 1. CONTINUOUS WORD-BY-WORD TRACKING ACROSS ALL VERSES ON PAGE (NEVER restarts mic!)
                     let align = ContinuousStreamAligner.align(
                         track: continuousTrack,
                         sounds: chunk.sounds,
                         allowFreeStart: allowFreeStart,
+                        allowVerseSearch: self.mode != .teacher,
                         minConfidence: 0.36,
                         pauseMs: pauseMs,
                         minTrackIndex: self.furthestTrackIndex
                     )
 
                     if let align {
-                        self.furthestTrackIndex = max(self.furthestTrackIndex, align.trackIndex)
-                        if let bIdx = self.ayahQueue.firstIndex(where: { $0.surah == vState.bundle.surah && $0.ayah == align.verse }) {
-                            let b = self.ayahQueue[bIdx]
-                            let qIdx = max(0, min(b.qvpWords.count - 1, align.printedWord - 1))
-                            let qWord = b.qvpWords[qIdx]
-                            self.currentSurah = b.surah
-                            self.currentAyah = b.ayah
-                            if qWord.index != self.lastHighlightedWordIndex {
-                                self.lastHighlightedWordIndex = qWord.index
-                                self.totalWordsRecited += 1
-                                self.lastWordProgressAt = Date()
-                                self.talqinHintText = ""
-                                self.coveredSurahs.insert(b.surah)
-                                let vKey = "\(b.surah):\(b.ayah)"
-                                if self.coveredVersesSet.insert(vKey).inserted {
-                                    self.coveredVerses.append(vKey)
-                                }
-                                CoachHistoryStore.shared.recordWordClean(surah: b.surah, ayah: b.ayah, word: qWord.word)
-                                self.onWordProgress?(qWord.index, b.surah, b.ayah)
-                                self.updateLiveWordsTail(for: b, upToPrintedIdx: qIdx)
-                            }
-
+                        if let bIdx = self.ayahQueue.firstIndex(where: { $0.surah == vState.bundle.surah && $0.ayah == align.verse }),
+                           self.mode != .teacher || (activeIdx...activeIdx + 1).contains(bIdx) {
                             // Smooth IN-PLACE verse transition when reciter moves from verse N -> verse N+1!
                             if bIdx > activeIdx {
                                 let prevStart = (activeIdx == initialIdx)
@@ -1257,24 +1349,8 @@ final class RawTajweedVoiceController: ObservableObject {
                                     : verseSoundStart
                                 let prevSliceAll = prevStart < chunk.sounds.count ? Array(chunk.sounds[prevStart...]) : []
 
-                                // Final-word omission guard BEFORE leaving previous verse!
-                                if activeIdx + 1 < self.ayahQueue.count,
-                                   self.ayahQueue[activeIdx + 1].surah == vState.bundle.surah,
-                                   LivePronunciationDetectors.omittedBeforeNextVerse(
-                                       current: vState.ref,
-                                       next: self.ayahQueue[activeIdx + 1].ref,
-                                       sounds: prevSliceAll,
-                                       nextStartsWithWasl: self.ayahQueue[activeIdx + 1].qvpWords.first.map { $0.text.hasPrefix("ٱل") || $0.text.hasPrefix("ال") } ?? false
-                                   ) {
-                                    let omitFinding = BrainFinding(
-                                        kind: .word, check: "word_del", unit: 0,
-                                        word: vState.bundle.ref.wordCount,
-                                        experimental: false,
-                                        fromMs: prevSliceAll.last.map { max(0, $0.firstMs - 600) },
-                                        toMs: prevSliceAll.last?.lastMs
-                                    )
-                                    if await self.handleFinding(omitFinding, in: vState.bundle) { return }
-                                }
+                                if let omission = endingOmission(Array(prevSliceAll.prefix(max(0, chunk.settled - prevStart)))),
+                                   await self.handleFinding(omission, in: vState.bundle) { return }
 
                                 // Audit the completed verse ONLY if not already audited right at its end!
                                 if !auditedAyahIndices.contains(activeIdx) {
@@ -1298,9 +1374,30 @@ final class RawTajweedVoiceController: ObservableObject {
                                 self.currentFromRefWord = 1
                                 self.omitUnitOnce = nil
                                 verseSoundStart = min(chunk.sounds.count, align.verseSoundOffset)
-                                self.checkedVowelUnits.removeAll()
+                                self.checkedAcousticUnits.removeAll()
+                                self.timingCoach?.beginVerse()
                                 vState = makeVerseState(activeIdx, fromWord: 1)
                                 self.watcher = vState.watcher
+                            }
+                            self.furthestTrackIndex = max(self.furthestTrackIndex, align.trackIndex)
+                            let b = self.ayahQueue[bIdx]
+                            let qIdx = max(0, min(b.qvpWords.count - 1, align.printedWord - 1))
+                            let qWord = b.qvpWords[qIdx]
+                            self.currentSurah = b.surah
+                            self.currentAyah = b.ayah
+                            if qWord.index != self.lastHighlightedWordIndex {
+                                self.lastHighlightedWordIndex = qWord.index
+                                self.totalWordsRecited += 1
+                                self.lastWordProgressAt = Date()
+                                self.talqinHintText = ""
+                                self.coveredSurahs.insert(b.surah)
+                                let vKey = "\(b.surah):\(b.ayah)"
+                                if self.coveredVersesSet.insert(vKey).inserted {
+                                    self.coveredVerses.append(vKey)
+                                }
+                                CoachHistoryStore.shared.recordWordClean(surah: b.surah, ayah: b.ayah, word: qWord.word)
+                                self.onWordProgress?(qWord.index, b.surah, b.ayah)
+                                self.updateLiveWordsTail(for: b, upToPrintedIdx: qIdx)
                             }
                         }
                     }
@@ -1337,7 +1434,16 @@ final class RawTajweedVoiceController: ObservableObject {
                     )
                     let stableSounds = Array(trimmedSounds.prefix(fastSettled))
 
-                    // 2a. Dual-head acoustic-corroborated live Lahn FIRST (so mispronunciations are reported as letter/vowel mistakes, NEVER misclassified as "Mot oublié"!)
+                    // A reliably recognized next-verse opening may explain an
+                    // apparent substitution at the end of the current verse.
+                    if let omission = endingOmission(stableSounds),
+                       await self.handleFinding(omission, in: vState.bundle) { return }
+
+                    // A whole word missing between confirmed anchors shifts
+                    // every later sound. Resolve that before scoring letters.
+                    let gap = self.omissionFinding(ref: vState.ref, sounds: stableSounds, minWord: activeFromWord)
+                    if let gap, !gap.incomplete, await self.handleFinding(gap, in: vState.bundle) { return }
+                    // A partial word can still be a mispronunciation.
                     if let liveErr = vState.watcher.feed(trimmedChunk, minimumWord: activeFromWord, endOfVerse: false) {
                         if await self.handleFinding(liveErr, in: vState.bundle) { return }
                     }
@@ -1347,19 +1453,7 @@ final class RawTajweedVoiceController: ObservableObject {
                         if await self.handleFinding(f, in: vState.bundle) { return }
                     }
 
-                    // 2c. Strict multi-word omission detector (ONLY fires for genuine skipped words after Lahn check!)
-                    if stableSounds.count >= 5,
-                       let omit = LivePronunciationDetectors.strictMultiWordOmission(reference: vState.ref, stable: stableSounds) {
-                        let refWord = activeFromWord + omit.word - 1
-                        let f = BrainFinding(
-                            kind: .word, check: "word_del", unit: 0, word: refWord,
-                            experimental: false,
-                            fromMs: stableSounds.last.map { max(0, $0.firstMs - 700) },
-                            toMs: stableSounds.last?.lastMs,
-                            incomplete: omit.incomplete
-                        )
-                        if await self.handleFinding(f, in: vState.bundle) { return }
-                    }
+                    if let gap, gap.incomplete, await self.handleFinding(gap, in: vState.bundle) { return }
 
                     // 2d. INSTANT end-of-ayah audit RIGHT WHEN the current verse finishes (never wait until user is mid-next-verse!)
                     if let align, align.verseComplete,
@@ -1472,6 +1566,16 @@ final class RawTajweedVoiceController: ObservableObject {
         }
     }
 
+    private func omissionFinding(ref: PronunciationReference, sounds: [HeardSound], minWord: Int,
+                                 afterRepair: Bool = false) -> BrainFinding? {
+        guard let gap = LivePronunciationDetectors.wordOmission(reference: ref, stable: sounds,
+                                                               afterRepair: afterRepair) else { return nil }
+        return BrainFinding(kind: .word, check: "word_del", unit: 0,
+            word: minWord + gap.word - 1, experimental: false,
+            fromMs: sounds.last.map { max(0, $0.firstMs - 700) },
+            toMs: sounds.last?.lastMs, incomplete: gap.incomplete)
+    }
+
     private func runEndOfAyahAudit(
         sounds: [HeardSound],
         chunk: PronunciationChunk,
@@ -1481,18 +1585,7 @@ final class RawTajweedVoiceController: ObservableObject {
         minWord: Int
     ) -> BrainFinding? {
         guard !sounds.isEmpty else { return nil }
-        // 1. Strict omission check over the complete verse
-        if sounds.count >= 4,
-           let omit = LivePronunciationDetectors.strictMultiWordOmission(reference: ref, stable: sounds) {
-            let refWord = minWord + omit.word - 1
-            return BrainFinding(
-                kind: .word, check: "word_del", unit: 0, word: refWord,
-                experimental: false,
-                fromMs: sounds.last.map { max(0, $0.firstMs - 700) },
-                toMs: sounds.last?.lastMs,
-                incomplete: omit.incomplete
-            )
-        }
+        if let gap = omissionFinding(ref: ref, sounds: sounds, minWord: minWord) { return gap }
         // 2. End-of-verse substitution check (catches wrong final word like As-Samad instead of Ahad!)
         let endChunk = PronunciationChunk(
             sounds: sounds, settled: sounds.count,
@@ -1527,17 +1620,41 @@ final class RawTajweedVoiceController: ObservableObject {
                     timingRules: tajwidOptions,
                     annotations: bundle.annotations
                 )
-                if let hit = scored.first {
+                let throughMs = chunk.sounds.first {
+                    Phoneme.isVoiced($0.id) && $0.firstMs > (sounds.last?.firstMs ?? Int.max)
+                }?.firstMs ?? chunk.endMs
+                let spoken = sounds.filter { Phoneme.isVoiced($0.id) }
+                let vowelAlignment = scored.contains { $0.check == "vowel_del" || $0.check == "vowel_sub" }
+                    ? LivePronunciationDetectors.alignPrefix(sites: sites, sounds: spoken) : nil
+                for hit in scored {
                     let mappedWord = minWord + hit.word - 1
-                    return BrainFinding(
+                    let finding = BrainFinding(
                         kind: hit.kind, check: hit.check,
-                        unit: hit.unit, word: mappedWord,
+                        unit: (sites.first?.unit ?? 0) + hit.unit, word: mappedWord,
                         experimental: hit.experimental,
                         expected: hit.expected, heard: hit.heard,
                         counts: hit.counts,
                         fromMs: firstMs + (hit.fromMs ?? 0),
                         toMs: firstMs + (hit.toMs ?? (lastMs - firstMs))
                     )
+                    if bundle.stopEndings[finding.unit]?.permits(finding, alignedTo: sites, sounds: sounds, throughMs: throughMs) == true {
+                        continue
+                    }
+                    if finding.check == "vowel_del" || finding.check == "vowel_sub" {
+                        guard let vowelAlignment, let index = sites.firstIndex(where: { $0.unit == finding.unit }) else { continue }
+                        // A whole-verse score must not contradict a confidently
+                        // decoded vowel at the same aligned position.
+                        if vowelAlignment.indices.contains(where: {
+                            vowelAlignment[$0] == index && spoken[$0].id == finding.expected && (spoken[$0].confidence ?? 0) >= 0.88
+                        }) { continue }
+                        if finding.check == "vowel_del" {
+                            guard index > 0, Phoneme.isConsonant(sites[index - 1].id),
+                                  vowelAlignment.indices.contains(where: {
+                                      vowelAlignment[$0] == index - 1 && spoken[$0].id == sites[index - 1].id
+                                  }) else { continue }
+                        }
+                    }
+                    return finding
                 }
             }
         }
@@ -1552,12 +1669,49 @@ final class RawTajweedVoiceController: ObservableObject {
         minWord: Int,
         final: Bool
     ) -> BrainFinding? {
-        // A) Live internal vowel CTC fusion check (pronunciationLive.ts -> liveVowelWindows + scoreTake(liveVowel:))
+        // A) Reassess ambiguous consonants and vowels inside anchored speech.
+        if let m = model {
+            let letters = LivePronunciationDetectors.liveLetterWindows(sites: sites, stable: stable, alreadyChecked: checkedAcousticUnits)
+            for letter in letters where letter.target.word >= minWord && letter.target.unit != omitUnitOnce {
+                #if DEBUG
+                if traceSpeech { letterTrace = "candidate@\(letter.target.unit)=\(letter.target.id)/\(letter.observed?.id ?? -1)" }
+                #endif
+                guard let window = frameWindow.range(fromMs: letter.startMs, toMs: letter.endMs, padding: 0) else { continue }
+                var compatible = true
+                if let observed = letter.observed {
+                    let peak = frameWindow.consonant(expected: letter.target.id, observed: observed.id,
+                        fromMs: max(0, observed.firstMs - 20), toMs: max(observed.firstMs + 45, observed.lastMs + 20))
+                    compatible = peak != letter.target.id && ((observed.confidence ?? 0) >= 0.84
+                        || peak == observed.id || letter.exactContext)
+                    #if DEBUG
+                    if traceSpeech { letterTrace += "/peak\(peak ?? -1)" }
+                    #endif
+                }
+                var evidence: ((Double, Double, Double?) -> Void)?
+                #if DEBUG
+                if traceSpeech {
+                    evidence = { [weak self] a, b, t in
+                        self?.letterTrace += String(format: "/%.2f/%.2f/%.2f", a, b, t ?? -1)
+                    }
+                }
+                #endif
+                if QuranLabScorer.supportsConsonantEdit(units: letter.units, at: letter.index, observed: letter.observed?.id,
+                    final: window.final, early: window.early, calibration: calibration, context: m.defaultContext, preset: preset,
+                    exactContext: letter.exactContext, evidence: evidence), compatible {
+                    return BrainFinding(kind: .letter, check: letter.observed == nil ? "cons_del" : "cons_sub",
+                        unit: letter.target.unit, word: letter.target.word, experimental: false,
+                        expected: letter.target.id, heard: letter.observed?.id, fromMs: letter.fromMs, toMs: letter.toMs)
+                }
+                if letter.observed == nil {
+                    checkedAcousticUnits.insert(letter.target.unit)
+                }
+            }
+        }
         if let m = model, let calibration {
-            let candidates = LivePronunciationDetectors.liveVowelWindows(sites: sites, stable: stable, alreadyChecked: checkedVowelUnits)
+            let candidates = LivePronunciationDetectors.liveVowelWindows(sites: sites, stable: stable, alreadyChecked: checkedAcousticUnits)
             for cand in candidates where cand.target.word >= minWord && cand.target.unit != omitUnitOnce {
                 guard let win = frameWindow.range(fromMs: cand.startMs, toMs: cand.endMs) else { continue }
-                checkedVowelUnits.insert(cand.target.unit)
+                checkedAcousticUnits.insert(cand.target.unit)
                 let hits = QuranLabScorer.scoreTake(
                     units: cand.units,
                     finalHead: win.final,
@@ -1592,6 +1746,7 @@ final class RawTajweedVoiceController: ObservableObject {
             sounds: stable,
             minWord: minWord,
             annotations: bundle.annotations,
+            stopEndings: bundle.stopEndings,
             final: final
         ) {
             return timingHit
@@ -1599,12 +1754,7 @@ final class RawTajweedVoiceController: ObservableObject {
         return nil
     }
 
-    /// Returns true if the current listening stream was interrupted to enter Correction mode.
-    private func handleFinding(_ rawFinding: BrainFinding, in bundle: AyahBundle) async -> Bool {
-        let described = FrenchFindingDescriber.describe(rawFinding, units: bundle.refUnits) { id in
-            (id >= 0 && id < self.tokenNames.count) ? self.tokenNames[id] : nil
-        }
-
+    private func makeTeacherFinding(_ described: BrainFinding, in bundle: AyahBundle, id: UUID = UUID()) -> RawTeacherFinding {
         let printedWordIdx = Phoneme.mapRefWordToPrinted(
             word: described.word,
             refWordCount: bundle.ref.wordCount,
@@ -1615,10 +1765,16 @@ final class RawTajweedVoiceController: ObservableObject {
 
         // Extract instant WAV clip of the user's voice around the mistake (for Voice Compare!)
         let clipWav: Data? = {
-            guard let ring = activeRingBuffer ?? lastRingBuffer else { return nil }
-            let from = described.fromMs ?? 0
-            let to = described.toMs ?? (from + 1200)
-            return ring.wavSlice(fromMs: from, toMs: to)
+            guard described.kind != .word, let from = described.fromMs,
+                  let ring = activeRingBuffer ?? lastRingBuffer,
+                  let anchor = recentSounds.firstIndex(where: { $0.id >= 2 && $0.lastMs >= from }) else { return nil }
+            let sites = bundle.sites.filter { $0.word == described.word }
+            guard let index = sites.firstIndex(where: { $0.unit == described.unit }) else { return nil }
+            var start = anchor, end = anchor
+            while start > 0, anchor - start < index, recentSounds[start - 1].id != wordBar { start -= 1 }
+            while end + 1 < recentSounds.count, end - anchor < sites.count - index - 1,
+                  recentSounds[end + 1].id != wordBar { end += 1 }
+            return ring.wavSlice(fromMs: recentSounds[start].firstMs, toMs: recentSounds[end].lastMs, exact: true)
         }()
 
         // Build 5-word RTL context strip around target word
@@ -1642,28 +1798,47 @@ final class RawTajweedVoiceController: ObservableObject {
         case .word:
             kind = .wordOmission
             header = described.incomplete ? "Mot incomplet" : "Mot oublié"
-            detail = "Le mot « \(qWord.text) » a été sauté. Écoute le récitateur puis répète-le."
+            detail = described.incomplete ? "Écoute la fin du mot puis reprends-le en entier." : "Le mot « \(qWord.text) » a été sauté. Écoute le récitateur puis répète-le."
         case .haraka:
             kind = .lahnHaraka
             header = "Corrige la voyelle (Haraka)"
-            detail = "Attendu : \(described.targetLabel) · Entendu : \(described.observedLabel)."
+            let atLetter = described.letter.map { "Sur « \($0) », " } ?? ""
+            let names = [31:"a",32:"i",33:"ou"]
+            if described.check == "vowel_ins" {
+                detail = atLetter + "enchaîne sans ajouter de voyelle."
+            } else if described.check == "vowel_del", let target = names[described.expected ?? -1] {
+                detail = atLetter + "fais entendre le « \(target) » bref qui manque."
+            } else if let heard = names[described.heard ?? -1], let target = names[described.expected ?? -1], heard != target {
+                detail = atLetter + "remplace le « \(heard) » par un « \(target) » bref."
+            } else {
+                detail = atLetter + "vise le son \(described.targetLabel)."
+            }
         case .letter:
             kind = .lahnLetter
             header = "Corrige le mot (Lahn)"
-            detail = "Lettre attendue : \(described.targetGlyph ?? qWord.text) · Entendue : \(described.observedGlyph ?? "—")."
+            let target = described.targetGlyph ?? qWord.text
+            if described.check == "cons_del" {
+                detail = "Fais entendre la lettre « \(target) » dans \(qWord.text)."
+            } else if let heard = described.observedGlyph, target != heard {
+                let tip = FrenchFindingDescriber.articulation(target)
+                detail = "« \(heard) » → « \(target) ». " + (tip ?? "Écoute puis redis \(qWord.text).")
+            } else {
+                detail = "Articule « \(target) » dans \(qWord.text)."
+            }
         case .qalqalah:
             kind = .qalqalah
             header = "Prononce la qalqala"
-            detail = "Fais bien rebondir la lettre \(described.targetGlyph ?? "") dans « \(qWord.text) »."
+            detail = FrenchFindingDescriber.release(described.targetGlyph)
         case .madd:
             kind = .madd
-            header = "Allonge le madd"
+            header = "Durée du madd"
             if let counts = described.counts, !counts.isEmpty {
                 let cStr = counts.map(String.init).joined(separator: "–")
                 timingCount = "\(cStr) temps"
                 detail = "Durée attendue : \(described.targetLabel) (estimée : \(described.observedLabel))."
             } else {
-                detail = "Respecte la prolongation sur « \(qWord.text) »."
+                let target = described.letter ?? qWord.text
+                detail = described.check == "short_to_long" ? "Garde la voyelle brève sur « \(target) »." : "Prolonge la voyelle sur « \(target) »."
             }
         case .shadda:
             kind = .shadda
@@ -1679,8 +1854,15 @@ final class RawTajweedVoiceController: ObservableObject {
             incomplete: described.incomplete
         )
 
-        let uiFinding = RawTeacherFinding(
-            id: UUID(),
+        // Give an articulation cue from the reference even if the retry was indistinct.
+        // A consonant can only borrow the vowel immediately following it in the same word.
+        let vowelIndex = described.kind == .letter ? described.unit + 1 : described.unit
+        let canGuideVowel = described.kind == .letter || (described.kind == .haraka && described.check != "vowel_ins")
+        let vowelSite = canGuideVowel && bundle.sites.indices.contains(vowelIndex) ? bundle.sites[vowelIndex] : nil
+        let referenceVowel = vowelSite.flatMap { $0.word == described.word && Phoneme.isShortVowel($0.id) ? $0.id : nil }
+
+        return RawTeacherFinding(
+            id: id,
             kind: kind,
             brainFinding: snapshot,
             wordIndex: qWord.index,
@@ -1695,9 +1877,13 @@ final class RawTajweedVoiceController: ObservableObject {
             heardGlyph: described.observedGlyph ?? described.observedLabel,
             timingCountLabel: timingCount,
             contextWords: ctx,
+            referenceVowelForRetry: referenceVowel,
             userClipWav: clipWav
         )
 
+    }
+
+    private func historyEntry(_ uiFinding: RawTeacherFinding, described: BrainFinding, wordCount: Int) -> StoredCoachMistake {
         let storedCategory: StoredFindingCategory = {
             switch described.kind {
             case .word: return .word
@@ -1708,29 +1894,89 @@ final class RawTajweedVoiceController: ObservableObject {
             case .shadda: return .shadda
             }
         }()
-        let storedEntry = StoredCoachMistake(
+        return StoredCoachMistake(
             id: uiFinding.id.uuidString,
-            surah: bundle.surah,
-            ayah: bundle.ayah,
-            word: printedWordIdx,
-            wordCount: bundle.qvpWords.count,
-            wordText: qWord.text,
+            surah: uiFinding.surah,
+            ayah: uiFinding.ayah,
+            word: uiFinding.wordInAyah,
+            wordCount: wordCount,
+            wordText: uiFinding.wordText,
             category: storedCategory,
             check: described.check,
             expectedGlyph: uiFinding.expectedGlyph,
             heardGlyph: uiFinding.heardGlyph,
-            headerTitle: header,
-            detailText: detail,
+            headerTitle: uiFinding.headerTitle,
+            detailText: uiFinding.detailText,
             counts: described.counts,
             heardCount: described.heard,
             status: .open,
             timestamp: Date().timeIntervalSince1970
         )
 
+    }
+
+    /// Returns true if the current listening stream was interrupted to enter Correction mode.
+    private func identifyShortVowel(
+        _ issue: BrainFinding, sites: [PronunciationSite], sounds: [HeardSound], frames: PronunciationFrameWindow
+    ) -> BrainFinding? {
+        guard !sounds.isEmpty, issue.kind == .haraka, let expected = issue.expected, Phoneme.isShortVowel(expected),
+              let window = LivePronunciationDetectors.vowelEvidenceWindow(sites: sites, sounds: sounds, unit: issue.unit),
+              let heard = frames.shortVowel(fromMs: window.from, toMs: window.to), heard.id != expected else { return nil }
+        return BrainFinding(kind: .haraka, check: "vowel_sub", unit: issue.unit, word: issue.word,
+            experimental: false, expected: expected, heard: heard.id, fromMs: heard.fromMs, toMs: heard.toMs)
+    }
+
+    private func handleFinding(_ issue: BrainFinding, in bundle: AyahBundle) async -> Bool {
+        if let stop = bundle.stopEndings[issue.unit - 1], stop.isBriefRestart(issue, sounds: recentSounds),
+           let expected = issue.expected, let observed = issue.heard,
+           let from = issue.fromMs, let to = issue.toMs,
+           frameWindow.consonant(expected: expected, observed: observed,
+               fromMs: max(0, from - 20), toMs: max(from + 45, to + 20)) != observed {
+            checkedAcousticUnits.insert(issue.unit)
+            return false
+        }
+        // A missing token on a joined opening is not a missing vowel when
+        // either the paired heads or the timing track heard it in place.
+        if issue.check == "vowel_del", issue.unit == 1, let vowel = issue.expected,
+           Phoneme.beginsWithArticle(bundle.qvpWords.first?.text ?? ""),
+           let window = LivePronunciationDetectors.vowelEvidenceWindow(sites: bundle.sites, sounds: recentSounds, unit: issue.unit),
+           frameWindow.shortVowel(fromMs: window.from, toMs: window.to)?.id == vowel ||
+           timingCoach?.confirmsShortVowel(vowel, fromMs: window.from, toMs: window.to) == true {
+            return false
+        }
+        let rawFinding = issue.check == "vowel_del"
+            ? identifyShortVowel(issue, sites: bundle.sites, sounds: recentSounds, frames: frameWindow) ?? issue
+            : issue
+        if rawFinding.unit == 1, Phoneme.beginsWithArticle(bundle.qvpWords.first?.text ?? ""),
+           LivePronunciationDetectors.disputedOpeningVowel(rawFinding, sites: bundle.sites, sounds: recentSounds) {
+            return false
+        }
+        let described = FrenchFindingDescriber.describe(rawFinding, units: bundle.refUnits) { id in
+            (id >= 0 && id < self.tokenNames.count) ? self.tokenNames[id] : nil
+        }
+
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["QC_VOICE_TRACE"] == "1" {
+            let heard = recentSounds.suffix(120).map {
+                "\($0.id)@\($0.firstMs):\(Int(($0.confidence ?? 0) * 100))"
+            }.joined(separator: ",")
+            acousticTestEvidence = "\(rawFinding.check) expected=\(rawFinding.expected ?? -1) heard=\(rawFinding.heard ?? -1) stream=\(heard)"
+        }
+        #endif
+
+        var presentation = makeTeacherFinding(described, in: bundle)
+        presentation.uncertainTake = described.kind == .word && described.incomplete
+        let uiFinding = presentation
+        let printedWordIdx = uiFinding.wordInAyah
+        let qIdx = printedWordIdx - 1
+        let qWord = bundle.qvpWords[qIdx]
+
+        let storedEntry = historyEntry(uiFinding, described: described, wordCount: bundle.qvpWords.count)
+
         // MODE EXAMEN: never interrupt! Log finding silently and keep reciting non-stop!
         if mode == .exam {
             let dedupKey = "\(bundle.surah):\(bundle.ayah):\(printedWordIdx):\(described.kind.rawValue)"
-            if examLoggedKeys.insert(dedupKey).inserted {
+            if !uiFinding.uncertainTake && examLoggedKeys.insert(dedupKey).inserted {
                 examFindings.append(uiFinding)
                 examFindingsCount = examFindings.count
                 sessionMistakes.append(storedEntry)
@@ -1739,28 +1985,26 @@ final class RawTajweedVoiceController: ObservableObject {
         }
 
         // MAÎTRE CORANIQUE: launch correction in a FRESH non-cancelled Task (NEVER inside streamTask which teardown cancels!)
-        notesCount += 1
-        sessionMistakes.append(storedEntry)
-        correctedWordIndices.insert(qWord.index)
+        currentSurah = bundle.surah
+        currentAyah = bundle.ayah
+        if let position = ayahQueue.firstIndex(where: { $0.surah == bundle.surah && $0.ayah == bundle.ayah }) {
+            currentAyahIdx = position
+        }
+        if !uiFinding.uncertainTake {
+            notesCount += 1
+            sessionMistakes.append(storedEntry)
+            correctedWordIndices.insert(qWord.index)
+        }
         finding = uiFinding
         repeatPrompt = coach.language == .fr ? "Écoute bien…" : "استمع جيداً…"
         phase = .correctingAudio
-        onWordMistake?(uiFinding)
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        if !uiFinding.uncertainTake {
+            onWordMistake?(uiFinding)
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
 
         // Build smart WordPracticeSpec (isolated OR in-context repeat)
-        let sites = Phoneme.sites(from: bundle.refUnits, wordBar: wordBar)
-        let nextText = (qIdx + 1 < bundle.qvpWords.count) ? bundle.qvpWords[qIdx + 1].text : ""
-        self.repeatSpec = WordPracticeEngine.buildPractice(
-            sites: sites,
-            finding: described,
-            wordText: qWord.text,
-            nextWordText: nextText,
-            precedingText: { refW in
-                let p = Phoneme.mapRefWordToPrinted(word: refW, refWordCount: bundle.ref.wordCount, printedWordCount: bundle.qvpWords.count)
-                return bundle.qvpWords[max(0, min(bundle.qvpWords.count - 1, p - 1))].text
-            }
-        )
+        self.repeatSpec = makePractice(described, in: bundle, qIdx: qIdx)
 
         // Spawn fresh workflowTask OUTSIDE streamTask so teardownSession() does NOT cancel speakCorrection / URLSession!
         workflowTask?.cancel()
@@ -1776,15 +2020,34 @@ final class RawTajweedVoiceController: ObservableObject {
 
     // MARK: - Intelligent Repeat Validation Loop + Seamless In-Breath Continuation
 
-    private func startRepeatValidationLoop(for uiFinding: RawTeacherFinding, in bundle: AyahBundle, attempt: Int) async {
+    private func makePractice(_ described: BrainFinding, in bundle: AyahBundle, qIdx: Int) -> WordPracticeSpec? {
+        let qWord = bundle.qvpWords[qIdx]
+        let sites = Phoneme.sites(from: bundle.refUnits, wordBar: wordBar)
+        let nextVerse = ayahQueue.first { $0.surah == bundle.surah && $0.ayah == bundle.ayah + 1 }
+        let nextText = (qIdx + 1 < bundle.qvpWords.count) ? bundle.qvpWords[qIdx + 1].text : (nextVerse?.qvpWords.first?.text ?? "")
+        return WordPracticeEngine.buildPractice(
+            sites: sites,
+            finding: described,
+            wordText: qWord.text,
+            nextWordText: nextText,
+            followingWord: nextVerse?.sites.filter { $0.word == 1 } ?? [],
+            precedingText: { refW in
+                let p = Phoneme.mapRefWordToPrinted(word: refW, refWordCount: bundle.ref.wordCount, printedWordCount: bundle.qvpWords.count)
+                return bundle.qvpWords[max(0, min(bundle.qvpWords.count - 1, p - 1))].text
+            }
+        )
+
+    }
+
+    private func startRepeatValidationLoop(for uiFinding: RawTeacherFinding, in bundle: AyahBundle, attempt: Int, unclear: Bool = false, listenOnly: Bool = false) async {
         await teardownSession()
         guard !isStopping, !Task.isCancelled, let m = model, finding?.id == uiFinding.id else { return }
 
         // 1. Virtual Sheikh speaks naturally + reciter word + ding; Classic plays reciter word directly!
         phase = .correctingAudio
-        if coachStyle == .sheikh {
-            await coach.speakCorrection(for: uiFinding, attempt: attempt)
-        } else {
+        if !listenOnly && coachStyle == .sheikh {
+            await coach.speakCorrection(for: uiFinding, attempt: attempt, unclear: unclear)
+        } else if !listenOnly {
             coach.prepareForNewSequence()
             await coach.playReciterWord(surah: uiFinding.surah, ayah: uiFinding.ayah, wordInAyah: uiFinding.wordInAyah)
         }
@@ -1792,10 +2055,6 @@ final class RawTajweedVoiceController: ObservableObject {
         guard !isStopping, !Task.isCancelled, finding?.id == uiFinding.id else { return }
 
         // 2. Open microphone for repetition — AND allow seamless uninterrupted continuation into next words!
-        phase = .correctingListening
-        repeatPrompt = coach.language == .fr
-            ? "À toi — répète « \(uiFinding.wordText) » et continue…"
-            : "جرّب الآن — أعد « \(uiFinding.wordText) » وواصل…"
 
         do {
             let mic = Microphone()
@@ -1810,13 +2069,34 @@ final class RawTajweedVoiceController: ObservableObject {
             options.sampleRate = rate
             let session = try await m.session(options: options)
             activeSession = session
-
             micPumpTask = Task.detached(priority: .userInitiated) { [weak self] in
+                var adjustRepeatLevel = true
+                var inputGain: Float = 1
+                var awaitingFirstBuffer = true
                 var lastMeterNs: UInt64 = 0
                 for await samples in sampleStream {
                     if Task.isCancelled { break }
                     ring.append(samples, sampleRate: rate)
-                    try? session.push(samples)
+                    if adjustRepeatLevel && !samples.isEmpty {
+                        // A short isolated word may start quietly. Give the decoder headroom
+                        // for that onset while keeping the original audio for voice comparison.
+                        let peak = samples.reduce(Float.zero) { max($0, abs($1)) }
+                        let targetGain = min(8, 0.78 / max(peak, 0.001))
+                        inputGain = min(targetGain, inputGain + 0.25)
+                        try? session.push(samples.map { $0 * inputGain })
+                    } else {
+                        try? session.push(samples)
+                    }
+                    if awaitingFirstBuffer {
+                        awaitingFirstBuffer = false
+                        await MainActor.run { [weak self] in
+                            guard let self, self.finding?.id == uiFinding.id, !self.isStopping else { return }
+                            self.phase = .correctingListening
+                            self.repeatPrompt = self.coach.language == .fr
+                                ? "À toi — répète « \(uiFinding.wordText) » et continue…"
+                                : "جرّب الآن — أعد « \(uiFinding.wordText) » وواصل…"
+                        }
+                    }
                     let nowNs = DispatchTime.now().uptimeNanoseconds
                     if nowNs &- lastMeterNs >= 40_000_000 && !samples.isEmpty {
                         lastMeterNs = nowNs
@@ -1832,9 +2112,10 @@ final class RawTajweedVoiceController: ObservableObject {
                         }
                         let rms = sqrt(sumSq / Double(max(1, n)))
                         let norm = max(0.0, min(1.0, (rms - 0.008) * 6.5))
-                        await MainActor.run { [weak self] in
-                            guard let self else { return }
+                        adjustRepeatLevel = await MainActor.run { [weak self] in
+                            guard let self else { return false }
                             self.micLevel = self.micLevel * 0.42 + norm * 0.58
+                            return self.phase == .correctingListening
                         }
                     }
                 }
@@ -1842,18 +2123,234 @@ final class RawTajweedVoiceController: ObservableObject {
 
             streamTask = Task { [weak self] in
                 guard let self else { return }
+                let repeatFrames = PronunciationFrameWindow()
+                let repeatAcoustics = PronunciationAcoustics()
+                let repeatTiming = TajwidTimingCoach(calibration: self.calibration, context: m.defaultContext, preset: self.preset, settings: self.tajwidOptions, pace: self.pace)
                 var lastSounds: [HeardSound] = []
+                var previousSounds: [HeardSound] = []
+                var settledCount = 0
                 var seamlessOffset: Int? = nil
                 var seamlessTrack: ContinuousTrack? = nil
                 var seamlessBundleIdx: Int = self.currentAyahIdx
                 var seamlessRef: PronunciationReference? = nil
                 var seamlessSites: [PronunciationSite] = []
                 var seamlessMinWord: Int = 1
+                var followsRepair = false
+
+                @MainActor func useSegment(at index: Int, fromWord: Int, offset: Int) {
+                    let firstSegment = seamlessOffset == nil
+                    followsRepair = firstSegment
+                    seamlessOffset = offset
+                    seamlessBundleIdx = index
+                    seamlessMinWord = fromWord
+                    let nextB = self.ayahQueue[seamlessBundleIdx]
+                    self.currentSurah = nextB.surah
+                    self.currentAyah = nextB.ayah
+                    var inputs: [VerseTrackInput] = []
+                    for idx in seamlessBundleIdx..<min(self.ayahQueue.count, seamlessBundleIdx + 4) {
+                        let b = self.ayahQueue[idx]
+                        if b.surah != nextB.surah { break }
+                        inputs.append(VerseTrackInput(
+                            verse: b.ayah,
+                            units: b.refUnits,
+                            printedWordCount: b.qvpWords.count,
+                            fromWord: (idx == seamlessBundleIdx) ? seamlessMinWord : 1
+                        ))
+                    }
+                    seamlessTrack = ContinuousStreamAligner.buildTrack(inputs, wordBar: self.wordBar)
+                    let slicedU = Phoneme.remainingUnits(nextB.refUnits, wordBar: self.wordBar, fromWord: seamlessMinWord)
+                    seamlessRef = Phoneme.reference(from: slicedU, wordBar: self.wordBar)
+                    seamlessSites = Phoneme.sites(from: nextB.refUnits, wordBar: self.wordBar).filter { $0.word >= seamlessMinWord }
+                    self.furthestTrackIndex = 0
+                    if firstSegment {
+                        self.acoustics = repeatAcoustics
+                        self.frameWindow = repeatFrames
+                        self.timingCoach = repeatTiming
+                    }
+                    self.checkedAcousticUnits.removeAll()
+                    self.timingCoach?.beginVerse()
+                    self.watcher = LivePronunciationWatcher(sites: seamlessSites, omitUnit: nil, acoustics: self.acoustics, frames: self.frameWindow)
+                }
+
+                @MainActor func retry(with measured: BrainFinding?, unclear: Bool) {
+                    var next = uiFinding
+                    if let measured {
+                        let described = FrenchFindingDescriber.describe(measured, units: bundle.refUnits) { id in
+                            self.tokenNames.indices.contains(id) ? self.tokenNames[id] : nil
+                        }
+                        next = self.makeTeacherFinding(described, in: bundle, id: uiFinding.id)
+                        next.correctedVowel = measured.check == "short_to_long" && measured.unit == uiFinding.brainFinding.unit && (uiFinding.kind == .lahnHaraka || uiFinding.correctedVowel)
+                        self.repeatSpec = self.makePractice(described, in: bundle, qIdx: next.wordInAyah - 1)
+                        next.correctedLetter = uiFinding.kind == .lahnLetter && measured.kind == .haraka
+                            && measured.unit == uiFinding.brainFinding.unit + 1
+                        if !self.sessionMistakes.contains(where: { $0.id == next.id.uuidString }) {
+                            self.sessionMistakes.append(self.historyEntry(next, described: described, wordCount: bundle.qvpWords.count))
+                            self.notesCount += 1
+                            self.correctedWordIndices.insert(next.wordIndex)
+                            self.onWordMistake?(next)
+                        }
+                    }
+                    next.retryCount = uiFinding.retryCount + 1
+                    next.uncertainTake = unclear
+                    #if DEBUG
+                    if ProcessInfo.processInfo.environment["QC_VOICE_TRACE"] == "1" {
+                        let decoded = lastSounds.suffix(28).map { "\($0.id)@\($0.firstMs):\(Int(($0.confidence ?? 0) * 100))" }.joined(separator: ",")
+                        let target = measured.map { "\($0.check) expected=\($0.expected ?? -1) heard=\($0.heard ?? -1)" } ?? "unmeasured"
+                        let reference = bundle.sites.filter { $0.word == uiFinding.refWordInAyah }.map(\.id)
+                        self.acousticTestEvidence = "attempt=\(next.retryCount) \(target) stream=\(decoded) reference=\(reference) \(repeatTiming.maddTrace)"
+                    }
+                    #endif
+                    // This ring belongs only to the new attempt at the prompted word.
+                    // Never replay the original error as if it were the latest attempt.
+                    next.userClipWav = nil
+                    let wordLength = bundle.sites.filter { $0.word == uiFinding.refWordInAyah }.count
+                    let spokenWord = lastSounds.drop(while: { $0.id < 2 }).prefix(while: { $0.id != self.wordBar }).prefix(wordLength)
+                    if let first = spokenWord.first, let last = spokenWord.last {
+                        next.userClipWav = ring.wavSlice(fromMs: first.firstMs, toMs: last.lastMs, exact: true)
+                    }
+                    self.finding = next
+                    let same = next.brainFinding.check == uiFinding.brainFinding.check && next.brainFinding.unit == uiFinding.brainFinding.unit && next.brainFinding.heard == uiFinding.brainFinding.heard
+                    let retryFinding = next
+                    self.dispatchWorkflow {
+                        await self.startRepeatValidationLoop(for: retryFinding, in: bundle, attempt: same ? attempt + 1 : 0, unclear: unclear)
+                    }
+                }
+                // Short, quiet onsets can be clipped by the streaming decoder.
+                // Only replace an *uncertain* decision after speech has ended.
+                // There is no second microphone and no replay to the speaker.
+                @MainActor func checkQuietOnset() async -> Bool {
+                    guard uiFinding.brainFinding.kind == .word, !self.isStopping, !Task.isCancelled else { return false }
+                    let word = bundle.sites.filter { $0.word == uiFinding.refWordInAyah }.map(\.id)
+                    let voiced = lastSounds.filter { Phoneme.isVoiced($0.id) }
+                    guard let first = voiced.first, let last = voiced.last, voiced.count >= 3, word.count >= 5,
+                          voiced.count < word.count, voiced.suffix(2).map(\.id) == Array(word.suffix(2)),
+                          voiced.allSatisfy({ ($0.confidence ?? 0) >= 0.8 }) else { return false }
+                    var rest = word[...]
+                    for sound in voiced {
+                        guard let match = rest.firstIndex(of: sound.id) else { return false }
+                        rest = rest[(match + 1)...]
+                    }
+                    guard let clip = ring.isolatedAttempt(firstMs: first.firstMs, lastMs: last.lastMs) else { return false }
+                    self.micPumpTask?.cancel()
+                    mic.stop()
+                    await session.cancel()
+                    var replay = TajweedSessionOptions(context: m.defaultContext)
+                    replay.pace = .fast
+                    guard !Task.isCancelled, !self.isStopping, self.activeSession === session,
+                          let audit = try? await m.listen(from: clip, sampleRate: 16_000, options: replay) else { return false }
+                    guard !Task.isCancelled, self.activeSession === session else { await audit.cancel(); return false }
+                    self.activeSession = audit
+                    var recognized: [HeardSound] = []
+                    for await chunk in audit.chunks {
+                        if Task.isCancelled { await audit.cancel(); return false }
+                        recognized = Self.convertChunk(chunk).sounds.filter { Phoneme.isVoiced($0.id) }
+                    }
+                    #if DEBUG
+                    if self.traceSpeech { self.letterTrace = "isolated=" + recognized.map { String($0.id) }.joined(separator: ",") }
+                    #endif
+                    return recognized.map(\.id) == word && recognized.allSatisfy { ($0.confidence ?? 0) >= 0.8 }
+                }
+
+                @MainActor func verdict(_ spec: WordPracticeSpec, _ sounds: [HeardSound], final: Bool, pause: Int) -> (WordRepeatResult, BrainFinding?) {
+                    let confirmsBoundary: (Int, HeardSound) -> Bool = { expected, observed in
+                        repeatFrames.consonant(expected: expected, observed: observed.id,
+                            fromMs: max(0, observed.firstMs - 20),
+                            toMs: max(observed.firstMs + 45, observed.lastMs + 20)) == expected
+                    }
+                    let sites = bundle.sites.filter { $0.word == uiFinding.refWordInAyah }
+                    var transcript = sounds
+                    let recovered = uiFinding.brainFinding.check == "madd"
+                        ? repeatTiming.missingMadd(sites: sites, sounds: sounds, unit: uiFinding.brainFinding.unit, retry: true) : nil
+                    if let recovered { transcript.insert(recovered.sound, at: recovered.index) }
+                    var result = WordPracticeEngine.matchRepeatedWord(practice: spec, sounds: transcript, wordBar: self.wordBar,
+                        final: final, pauseMs: pause, confirmsOnset: { expected, first in
+                            repeatFrames.consonant(expected: expected, observed: first.id,
+                                fromMs: max(0, first.firstMs - 240), toMs: first.firstMs) == expected
+                        }, confirmsBoundary: confirmsBoundary)
+                    if final, uiFinding.brainFinding.kind == .word, settledCount >= sounds.count - 1,
+                       !spec.joinedArticleRetry, repeatTiming.completeRetry(sites: sites, sounds: sounds) {
+                        result = .matched(first: 0, consumed: sounds.count)
+                    }
+                    if final || pause >= 220,
+                       let fresh = WordPracticeEngine.repeatedLetterError(
+                           sites: sites, sounds: sounds, previous: uiFinding.brainFinding,
+                           corroborates: { _, sound in
+                               WordPracticeEngine.confirmRepeatedEdit(sites: sites, sounds: sounds,
+                                   unit: uiFinding.brainFinding.unit, observed: sound, frames: repeatFrames,
+                                   calibration: self.calibration, context: m.defaultContext, preset: self.preset)
+                           }) {
+                        return (.repeatAgain, fresh)
+                    }
+                    if final || pause >= 260 || sounds.count >= sites.count {
+                        if let changed = WordPracticeEngine.changedVowel(sites: sites, sounds: sounds, previous: uiFinding.brainFinding,
+                            corroborates: { expected, observed in
+                                if let measured = repeatFrames.shortVowel(fromMs: max(0, observed.firstMs - 20), toMs: observed.lastMs + 24) {
+                                    return measured.id == observed.id
+                                }
+                                return repeatAcoustics.supports(expected: expected, heard: observed)
+                            }, settledVowel: { observed in
+                                let from = max(0, observed.firstMs - 20)
+                                if let acoustic = repeatFrames.shortVowel(fromMs: from, toMs: observed.lastMs + 24),
+                                   acoustic.id != observed.id { return false }
+                                let sameSound: (HeardSound) -> Bool = { sound in
+                                    sound.id == observed.id && abs(sound.firstMs - observed.firstMs) <= 40 &&
+                                        (sound.confidence ?? 0) >= 0.88
+                                }
+                                return sounds.prefix(settledCount).contains(where: sameSound) ||
+                                    ((final || pause >= 260) && previousSounds.contains(where: sameSound))
+                            }) {
+                            return (.repeatAgain, changed)
+                        }
+                    }
+                    if (final || pause >= 260), let expected = uiFinding.brainFinding.expected,
+                       uiFinding.brainFinding.check == "vowel_sub" || uiFinding.brainFinding.check == "vowel_del" {
+                        let original = BrainFinding(kind: .haraka, check: uiFinding.brainFinding.check,
+                            unit: uiFinding.brainFinding.unit, word: uiFinding.refWordInAyah, experimental: false, expected: expected)
+                        if let measured = self.identifyShortVowel(original, sites: sites, sounds: sounds, frames: repeatFrames) {
+                            return (.repeatAgain, measured)
+                        }
+                    }
+                    // On an isolated retry, use the calibrated acoustic heads to arbitrate
+                    // internal vowels between three identified consonants, including at a stop.
+                    if final || pause >= 260, let calibration = self.calibration {
+                        let candidates = LivePronunciationDetectors.liveVowelWindows(sites: sites, stable: sounds, alreadyChecked: [])
+                        for candidate in candidates {
+                            guard let frames = repeatFrames.range(fromMs: candidate.startMs, toMs: candidate.endMs) else { continue }
+                            let findings = QuranLabScorer.scoreTake(units: candidate.units, finalHead: frames.final,
+                                earlyHead: frames.early, timingHead: nil, gemHead: nil, qalqalahHead: nil,
+                                calibration: calibration, context: m.defaultContext, preset: self.preset, liveVowel: 1)
+                            if let issue = findings.first(where: { $0.unit == 1 && ($0.check == "vowel_sub" || $0.check == "vowel_del") }) {
+                                return (.repeatAgain, BrainFinding(kind: issue.kind, check: issue.check, unit: candidate.target.unit,
+                                    word: candidate.target.word, experimental: false, expected: candidate.target.id, heard: issue.heard,
+                                    fromMs: candidate.startMs, toMs: candidate.endMs))
+                            }
+                        }
+                    }
+                    if case .matched(let first, let consumed) = result, ["madd", "qalqalah", "gemination"].contains(uiFinding.brainFinding.check) {
+                        let check = repeatTiming.verifyRepeat(sites: sites, sounds: transcript[first..<consumed].filter { Phoneme.isVoiced($0.id) },
+                            after: transcript.dropFirst(consumed).first { Phoneme.isVoiced($0.id) }, target: uiFinding.brainFinding,
+                            annotations: bundle.annotations, final: final, ending: bundle.stopEndings[sites.last?.unit ?? -1],
+                            confirmsBoundary: spec.isQalqalah ? confirmsBoundary : nil)
+                        if let issue = check.issue { return (.repeatAgain, issue) }
+                        if !check.verified { return (final ? .unclear : .waiting, nil) }
+                        // Resume in the original SDK stream, not the augmented timing transcript.
+                        if let recovered, recovered.index < consumed {
+                            return (.matched(first: first > recovered.index ? first - 1 : first, consumed: consumed - 1), nil)
+                        }
+                    }
+                    return (result, nil)
+                }
 
                 for await rawChunk in session.chunks {
                     if Task.isCancelled || self.isStopping { break }
                     let chunk = Self.convertChunk(rawChunk)
+                    previousSounds = lastSounds
                     lastSounds = chunk.sounds
+                    settledCount = chunk.settled
+                    self.recentSounds = chunk.sounds
+                    #if DEBUG
+                    self.trace(chunk)
+                    #endif
 
                     // PHASE A: Waiting for corrected word match (instant validation on short pause OR continuation!)
                     if seamlessOffset == nil {
@@ -1861,24 +2358,48 @@ final class RawTajweedVoiceController: ObservableObject {
                         if let spec = self.repeatSpec {
                             let repLastMs = chunk.sounds.last?.lastMs ?? 0
                             let repPauseMs = max(0, chunk.endMs - repLastMs)
-                            let res = WordPracticeEngine.matchRepeatedWord(
-                                practice: spec,
-                                sounds: chunk.sounds,
-                                wordBar: self.wordBar,
-                                final: repPauseMs >= 420 && chunk.sounds.count >= 2,
-                                pauseMs: repPauseMs
-                            )
+                            repeatTiming.update(chunk)
+                            repeatFrames.update(chunk)
+                            repeatAcoustics.update(chunk)
+                            let (res, changed) = verdict(spec, chunk.sounds, final: repPauseMs >= 420 && chunk.sounds.count >= 2, pause: repPauseMs)
+                            if case .repeatAgain = res, changed != nil {
+                                guard repPauseMs >= 260 || chunk.settled >= chunk.sounds.count else { continue }
+                                retry(with: changed, unclear: false)
+                                return
+                            }
+                            // A finished attempt can be too unclear to match. Do not rely on
+                            // the SDK closing the microphone session in a noisy room.
+                            if repPauseMs >= 800, !rawChunk.speech, !chunk.sounds.isEmpty,
+                               chunk.settled >= chunk.sounds.count - 1 {
+                                switch res {
+                                case .repeatAgain:
+                                    retry(with: changed, unclear: changed == nil)
+                                    return
+                                case .unclear:
+                                    let verified = await checkQuietOnset()
+                                    guard !Task.isCancelled, !self.isStopping, self.finding?.id == uiFinding.id else { return }
+                                    if verified {
+                                        self.dispatchWorkflow { await self.validateCorrectedWord(uiFinding, in: bundle) }
+                                    } else {
+                                        retry(with: nil, unclear: true)
+                                    }
+                                    return
+                                default:
+                                    break
+                                }
+                            }
                             if case .matched(_, let consumed) = res {
                                 // Word succeeded! Clear banner & keep amber history marker on the word
                                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                                 if let mIdx = self.sessionMistakes.lastIndex(where: { $0.id == uiFinding.id.uuidString }) {
                                     self.sessionMistakes[mIdx].status = .corrected
+                                    self.onValidatedWord?(uiFinding.wordIndex)
                                 }
                                 self.finding = nil
                                 self.repeatPrompt = ""
+                                self.coach.subtitleText = ""
                                 self.phase = .listening
                                 self.lastWordProgressAt = Date()
-                                self.onValidatedWord?(uiFinding.wordIndex)
 
                                 // Advance target pointer to the word immediately following the corrected word
                                 let nextRefWord = uiFinding.refWordInAyah + 1
@@ -1893,44 +2414,12 @@ final class RawTajweedVoiceController: ObservableObject {
 
                                 if self.currentAyahIdx >= self.ayahQueue.count {
                                     await self.teardownSession()
-                                    self.onPageFinished?()
+                                    self.finishQueueOrRange()
                                     return
                                 }
 
                                 // Switch THIS EXACT LIVE MIC STREAM seamlessly into continuous tracking from `consumed`!
-                                seamlessOffset = consumed
-                                seamlessBundleIdx = self.currentAyahIdx
-                                seamlessMinWord = self.currentFromRefWord
-                                let nextB = self.ayahQueue[seamlessBundleIdx]
-                                self.currentSurah = nextB.surah
-                                self.currentAyah = nextB.ayah
-                                var inputs: [VerseTrackInput] = []
-                                for idx in seamlessBundleIdx..<min(self.ayahQueue.count, seamlessBundleIdx + 4) {
-                                    let b = self.ayahQueue[idx]
-                                    if b.surah != nextB.surah { break }
-                                    inputs.append(VerseTrackInput(
-                                        verse: b.ayah,
-                                        units: b.refUnits,
-                                        printedWordCount: b.qvpWords.count,
-                                        fromWord: (idx == seamlessBundleIdx) ? seamlessMinWord : 1
-                                    ))
-                                }
-                                seamlessTrack = ContinuousStreamAligner.buildTrack(inputs, wordBar: self.wordBar)
-                                let slicedU = Phoneme.remainingUnits(nextB.refUnits, wordBar: self.wordBar, fromWord: seamlessMinWord)
-                                seamlessRef = Phoneme.reference(from: slicedU, wordBar: self.wordBar)
-                                seamlessSites = Phoneme.sites(from: nextB.refUnits, wordBar: self.wordBar).filter { $0.word >= seamlessMinWord }
-                                self.furthestTrackIndex = 0
-                                self.acoustics.reset()
-                                self.frameWindow.reset()
-                                self.checkedVowelUnits.removeAll()
-                                self.watcher = LivePronunciationWatcher(sites: seamlessSites, omitUnit: nil, acoustics: self.acoustics)
-                                self.timingCoach = TajwidTimingCoach(
-                                    calibration: self.calibration,
-                                    context: m.defaultContext,
-                                    preset: self.preset,
-                                    settings: self.tajwidOptions,
-                                    pace: self.pace
-                                )
+                                useSegment(at: self.currentAyahIdx, fromWord: self.currentFromRefWord, offset: consumed)
                             }
                         }
                         if seamlessOffset == nil { continue }
@@ -1943,43 +2432,79 @@ final class RawTajweedVoiceController: ObservableObject {
                     let contSettled = max(0, chunk.settled - dropN)
                     if contSounds.isEmpty { continue }
 
+                    let lastMs = contSounds.last?.lastMs ?? 0
+                    let contPauseMs = max(0, chunk.endMs - lastMs)
+                    let continuation = ContinuousStreamAligner.align(
+                        track: sTrack,
+                        sounds: contSounds,
+                        allowFreeStart: false,
+                        allowVerseSearch: false,
+                        minConfidence: 0.40,
+                        pauseMs: contPauseMs,
+                        minTrackIndex: self.furthestTrackIndex
+                    )
+                    let activeB = self.ayahQueue[seamlessBundleIdx]
+                    // The aligner needs the full stream. Only audit audio belonging to this verse.
+                    let end = continuation.map { $0.verse > activeB.ayah ? $0.verseSoundOffset : contSounds.count } ?? contSounds.count
+                    let verseSounds = Array(contSounds.prefix(max(0, end)))
+                    let contStable = Array(verseSounds.prefix(contSettled))
                     self.frameWindow.update(chunk)
                     self.timingCoach?.update(chunk)
                     let contChunk = PronunciationChunk(
-                        sounds: contSounds, settled: contSettled,
+                        sounds: verseSounds, settled: contStable.count,
                         firstFrame: chunk.firstFrame, endMs: chunk.endMs,
                         early: chunk.early, final: chunk.final,
                         timing: chunk.timing, qalqalah: chunk.qalqalah
                     )
-                    let contStable = Array(contSounds.prefix(contSettled))
-                    let activeB = self.ayahQueue[seamlessBundleIdx]
 
-                    // Keep full vocal brain active FIRST during seamless continuation (Lahn before omission!)
+                    // Keep the verse-ending omission guard active on the same
+                    // microphone stream after a successful correction.
+                    if let remaining = seamlessRef, seamlessBundleIdx + 1 < self.ayahQueue.count {
+                        let next = self.ayahQueue[seamlessBundleIdx + 1]
+                        let opening = next.qvpWords.first?.text ?? ""
+                        if next.surah == activeB.surah {
+                            func skippedEnding(_ sounds: [HeardSound], minimum: Int? = nil) -> Bool {
+                                LivePronunciationDetectors.omittedBeforeNextVerse(
+                                    current: remaining, next: next.ref, sounds: sounds,
+                                    nextStartsWithWasl: Phoneme.beginsWithArticle(opening),
+                                    afterRepeat: seamlessMinWord > 1, repeatsAtVerseStart: opening == uiFinding.wordText,
+                                    minimumOpeningSounds: minimum)
+                            }
+                            if skippedEnding(Array(contSounds.prefix(contSettled))) {
+                                let omission = BrainFinding(kind: .word, check: "word_del", unit: 0,
+                                    word: activeB.ref.wordCount, experimental: false)
+                                if await self.handleFinding(omission, in: activeB) { return }
+                            } else if contPauseMs < 1050 && skippedEnding(contSounds, minimum: 2) {
+                                continue
+                            }
+                        }
+                    }
+
+                    let gap = seamlessRef.flatMap {
+                        self.omissionFinding(ref: $0, sounds: contStable, minWord: seamlessMinWord,
+                                             afterRepair: followsRepair)
+                    }
+                    if let gap, !gap.incomplete, await self.handleFinding(gap, in: activeB) { return }
                     if let liveErr = self.watcher?.feed(contChunk, minimumWord: seamlessMinWord, endOfVerse: false) {
                         if await self.handleFinding(liveErr, in: activeB) { return }
                     }
                     if let f = self.runQuickTimingAndVowelAudit(chunk: contChunk, stable: contStable, sites: seamlessSites, bundle: activeB, minWord: seamlessMinWord, final: false) {
                         if await self.handleFinding(f, in: activeB) { return }
                     }
-                    if let sRef = seamlessRef, contStable.count >= 5,
-                       let omit = LivePronunciationDetectors.strictMultiWordOmission(reference: sRef, stable: contStable) {
-                        let refW = seamlessMinWord + omit.word - 1
-                        let f = BrainFinding(kind: .word, check: "word_del", unit: 0, word: refW, experimental: false, fromMs: contStable.last.map { max(0, $0.firstMs - 700) }, toMs: contStable.last?.lastMs, incomplete: omit.incomplete)
-                        if await self.handleFinding(f, in: activeB) { return }
+                    if let gap, gap.incomplete, await self.handleFinding(gap, in: activeB) { return }
+                    if let align = continuation, align.verse > activeB.ayah, let ref = seamlessRef {
+                        // Do not discard the old verse while the transition is
+                        // tentative. A late omission must stay in the old verse.
+                        if contSettled < end && contPauseMs < 1050 { continue }
+                        if let issue = self.runEndOfAyahAudit(sounds: verseSounds, chunk: contChunk,
+                            sites: seamlessSites, ref: ref, bundle: activeB, minWord: seamlessMinWord),
+                           await self.handleFinding(issue, in: activeB) { return }
                     }
 
-                    let lastMs = contSounds.last?.lastMs ?? 0
-                    let contPauseMs = max(0, chunk.endMs - lastMs)
-                    if let align = ContinuousStreamAligner.align(
-                        track: sTrack,
-                        sounds: contSounds,
-                        allowFreeStart: false,
-                        minConfidence: 0.40,
-                        pauseMs: contPauseMs,
-                        minTrackIndex: self.furthestTrackIndex
-                    ) {
+                    if let align = continuation {
                         self.furthestTrackIndex = max(self.furthestTrackIndex, align.trackIndex)
-                        if let bIdx = self.ayahQueue.firstIndex(where: { $0.surah == activeB.surah && $0.ayah == align.verse }) {
+                        if let bIdx = self.ayahQueue.firstIndex(where: { $0.surah == activeB.surah && $0.ayah == align.verse }),
+                           (seamlessBundleIdx...seamlessBundleIdx + 1).contains(bIdx) {
                             let b = self.ayahQueue[bIdx]
                             let qIdx = max(0, min(b.qvpWords.count - 1, align.printedWord - 1))
                             let qWord = b.qvpWords[qIdx]
@@ -1999,12 +2524,15 @@ final class RawTajweedVoiceController: ObservableObject {
                                 self.onWordProgress?(qWord.index, b.surah, b.ayah)
                                 self.updateLiveWordsTail(for: b, upToPrintedIdx: qIdx)
                             }
+                            if bIdx == seamlessBundleIdx, align.onsetSoundIndex < contSettled {
+                                self.currentFromRefWord = max(self.currentFromRefWord, min(b.ref.wordCount, align.word))
+                            }
                             if bIdx > seamlessBundleIdx {
-                                self.versesCompletedCount += 1
+                                self.versesCompletedCount += bIdx - seamlessBundleIdx
                                 self.currentAyahIdx = bIdx
                                 self.currentFromRefWord = 1
-                                self.dispatchWorkflow { await self.beginListeningFromCurrentPosition() }
-                                return
+                                useSegment(at: bIdx, fromWord: 1, offset: dropN + align.verseSoundOffset)
+                                continue
                             } else if align.verseComplete && bIdx == seamlessBundleIdx && contSettled >= max(1, contSounds.count - 1) && contPauseMs >= 260 {
                                 if let sRef = seamlessRef, let endErr = self.runEndOfAyahAudit(
                                     sounds: contSounds, chunk: contChunk, sites: seamlessSites,
@@ -2015,8 +2543,12 @@ final class RawTajweedVoiceController: ObservableObject {
                                 self.versesCompletedCount += 1
                                 self.currentAyahIdx += 1
                                 self.currentFromRefWord = 1
-                                self.dispatchWorkflow { await self.beginListeningFromCurrentPosition() }
-                                return
+                                if self.currentAyahIdx < self.ayahQueue.count {
+                                    useSegment(at: self.currentAyahIdx, fromWord: 1, offset: chunk.sounds.count)
+                                } else {
+                                    self.dispatchWorkflow { await self.teardownSession(); self.finishQueueOrRange() }
+                                    return
+                                }
                             }
                         }
                     }
@@ -2030,14 +2562,17 @@ final class RawTajweedVoiceController: ObservableObject {
                 }
                 guard self.finding?.id == uiFinding.id else { return }
                 if let spec = self.repeatSpec {
-                    let res = WordPracticeEngine.matchRepeatedWord(practice: spec, sounds: lastSounds, wordBar: self.wordBar, final: true)
+                    let (res, changed) = verdict(spec, lastSounds, final: true, pause: 0)
                     if case .matched = res {
                         self.dispatchWorkflow { await self.validateCorrectedWord(uiFinding, in: bundle) }
-                        return
+                    } else if case .repeatAgain = res {
+                        retry(with: changed, unclear: changed == nil)
+                    } else {
+                        retry(with: nil, unclear: true)
                     }
+                } else {
+                    retry(with: nil, unclear: true)
                 }
-                // Retry failed -> concise escalating Sheikh correction on a fresh workflowTask!
-                self.dispatchWorkflow { await self.startRepeatValidationLoop(for: uiFinding, in: bundle, attempt: attempt + 1) }
             }
         } catch {
             phase = .error("Micro indisponible pendant la répétition : \(error.localizedDescription)")
@@ -2047,10 +2582,14 @@ final class RawTajweedVoiceController: ObservableObject {
     private func validateCorrectedWord(_ uiFinding: RawTeacherFinding, in bundle: AyahBundle) async {
         await teardownSession()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        coach.subtitleText = ""
         phase = .validatedFlash
+        if let index = sessionMistakes.lastIndex(where: { $0.id == uiFinding.id.uuidString }) {
+            sessionMistakes[index].status = .corrected
+            onValidatedWord?(uiFinding.wordIndex)
+        }
         finding = nil
         repeatPrompt = ""
-        onValidatedWord?(uiFinding.wordIndex)
 
         try? await Task.sleep(nanoseconds: 550_000_000)
         guard !isStopping else { return }
@@ -2182,7 +2721,7 @@ final class RawTajweedVoiceController: ObservableObject {
             early: head("inter1_log_probs"),
             final: head("log_probs"),
             timing: head("timing_log_probs"),
-            qalqalah: head("attr_qalqalah")
+            qalqalah: head("attr_qalqalah"), gem: head("gem")
         )
     }
 

@@ -76,6 +76,7 @@ export function HifdhPage() {
     const playIntent = useRef(false);
     const exampleOnce = useRef(false);
     const playbackRequest = useRef(0);
+    const completedPlayback = useRef(-1);
     const passageGeneration = useRef(0);
     const [sessionSaved,setSessionSaved] = useState(true);
     const { getDueCards, cards, addCard } = useSRSStore();
@@ -362,7 +363,7 @@ export function HifdhPage() {
             // Only update src if it's actually different (ignoring domain/relative mapping)
             // audio.src returns absolute URL, so we compare directly
             const currentSrc = audio.src;
-            if (!currentSrc || !currentSrc.includes(audioUrl.split('/').pop()!)) {
+            if (!currentSrc || currentSrc !== new URL(audioUrl, document.baseURI).href) {
                 ++playbackRequest.current;
                 audio.addEventListener('loadedmetadata', handleMetadata, { once: true });
                 audio.src = audioUrl;
@@ -679,6 +680,8 @@ export function HifdhPage() {
     }, [currentAyahIndex, ayahs.length, isLooping, stopPlayback]);
 
     const handleAudioEnded = useCallback(() => {
+        if (!playIntent.current || completedPlayback.current === playbackRequest.current) return;
+        completedPlayback.current = playbackRequest.current;
         const currentCoach = coachRef.current;
         if (currentCoach.isCoachMode && currentCoach.duoPhase === 'reciter') {
             handleCoachReciterFinished(currentCoach);
@@ -690,7 +693,7 @@ export function HifdhPage() {
             useListeningEvidenceStore.getState().recordVerse(completedVerse.surah, completedVerse.numberInSurah, 'memorisation');
 
         if (selectedTimeRange && currentAyahIndex < selectedTimeRange.endAyahIdx) {
-            setCurrentAyahIndex(i => i + 1);
+            setCurrentAyahIndex(currentAyahIndex + 1);
             setSeekOnLoad(0);
             return;
         }
@@ -717,7 +720,7 @@ export function HifdhPage() {
 
         let rafId: number | null = null;
 
-        // Detect iOS for special handling
+        // The coach can hand off shortly before the reciter's audio ends.
         const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
 
         // Use requestAnimationFrame for precise loop timing (60fps vs timeupdate ~4fps)
@@ -743,7 +746,7 @@ export function HifdhPage() {
 
             // Loop logic with larger margin for iOS
             if (selectedTimeRange && isPlaying) {
-                const margin = isIOS ? 0.3 : 0.05;
+                const margin = 0.015;
                 const isFinalVerseInRange = currentAyahIndex === selectedTimeRange.endAyahIdx;
                 const isStartVerseInRange = currentAyahIndex === selectedTimeRange.startAyahIdx;
 
@@ -759,12 +762,6 @@ export function HifdhPage() {
 
                     audio.pause();
                     handleAudioEnded();
-                    return;
-                } else if (!isFinalVerseInRange && audio.currentTime >= (audio.duration - margin)) {
-                    audio.pause();
-                    // Navigate to next ayah normally within the range
-                    setCurrentAyahIndex(prev => prev + 1);
-                    setSeekOnLoad(0); // Ensure next start from 0
                     return;
                 }
 
@@ -991,7 +988,7 @@ export function HifdhPage() {
             <div className="hifdh-main-card"><Pupitre activity="memorization" title="Mémorisation" className="hifdh-pupitre" enabled={!journeyActive&&view==='training'}><PupitreTop aria-label="Passage à mémoriser">
                 <audio
                     ref={audioRef}
-                    onEnded={handleAudioEnded}
+                    onEnded={event => { if (!event.isTrusted || event.currentTarget.ended) handleAudioEnded(); }}
                     onPlay={()=>setIsPlaying(true)}
                     onPlaying={turn.playing} onWaiting={turn.pause} onSeeking={turn.pause}
                     onPause={()=>{turn.pause();setIsPlaying(false);}}

@@ -1,4 +1,5 @@
 import type { QuranLabFinding } from '../../lib/quranLabFeedback';
+import type { PronunciationSite } from './pronunciationLive';
 
 const isConsonant = (unit: number) => unit>=2 && unit<=29;
 const isVowel = (unit: number) => unit>=31 && unit<=36;
@@ -112,18 +113,25 @@ const vowels: Record<string,{label:string;mark?:string}> = {
 
 export type PronunciationFinding = QuranLabFinding & {
     letter: string | null;
+    correctedVowel?: boolean;
+    correctedLetter?: boolean;
+    referenceVowelForRetry?: number;
     target: string;
     observed: string;
     targetGlyph?: string;
     observedGlyph?: string;
 };
-export type PracticeFinding = PronunciationFinding | { kind: 'word'; word: number; label: string };
+export type PracticeFinding = PronunciationFinding | { kind: 'word'; word: number; label: string; incomplete?: boolean };
 
-export function describeFinding(finding: QuranLabFinding, units: number[], tokenName: (unit: number) => string | null): PronunciationFinding {
+export function describeFinding(finding: QuranLabFinding, sites: PronunciationSite[], tokenName: (unit: number) => string | null): PronunciationFinding {
     const vowelChange = finding.kind==='haraka' || finding.kind==='madd';
-    const letterName = tokenName(units[vowelChange && finding.check!=='vowel_ins' ? finding.unit-1 : finding.unit]);
+    const letterSite = sites[vowelChange && finding.check!=='vowel_ins' ? finding.unit-1 : finding.unit];
+    const letterName = letterSite ? tokenName(letterSite.id) : null;
     const letter = letterName && /^[\u0621-\u064A]$/.test(letterName) ? letterName : null;
-    if (finding.kind==='letter') return {...finding,letter,target:'Lettre à prononcer',observed:'Lettre reconnue',
+    const vowelSite = sites[finding.kind === 'letter' ? finding.unit + 1 : finding.unit];
+    const referenceVowelForRetry = vowelSite?.word === finding.word && vowelSite.id >= 31 && vowelSite.id <= 33
+        && (finding.kind === 'letter' || (finding.kind === 'haraka' && finding.check !== 'vowel_ins')) ? vowelSite.id : undefined;
+    if (finding.kind==='letter') return {...finding,letter,referenceVowelForRetry,target:'Lettre à prononcer',observed:'Lettre reconnue',
         targetGlyph:letter??undefined,observedGlyph:tokenName(finding.heard??-1)??undefined};
     if (finding.kind==='qalqalah') return {...finding,letter,target:'Rebond de la consonne',observed:'Rebond peu audible',
         targetGlyph:letter??undefined};
@@ -137,7 +145,7 @@ export function describeFinding(finding: QuranLabFinding, units: number[], token
     const heard = vowels[tokenName(finding.heard ?? -1) ?? ''];
     const target = expected?.label ?? (finding.check==='vowel_ins'?'Sans voyelle ajoutée':'Son du récitateur');
     const observed = heard?.label ?? (finding.check==='vowel_del'?'Voyelle peu audible':'Son à réécouter');
-    return {...finding,letter,target,observed,
+    return {...finding,letter,referenceVowelForRetry,target,observed,
         targetGlyph: letter&&expected?.mark ? letter+expected.mark : undefined,
         observedGlyph: letter&&heard?.mark ? letter+heard.mark : undefined,
     };

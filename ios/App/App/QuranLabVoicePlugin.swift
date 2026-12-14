@@ -282,6 +282,7 @@ final class QuranLabVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                             if timed {
                                 if let timing = chunk.heads["timing_log_probs"] { data["timing"] = Self.headPacket(timing) }
                                 if let qalqalah = chunk.heads["attr_qalqalah"] { data["qalqalah"] = Self.headPacket(qalqalah) }
+                                if let gem = chunk.heads["gem"] { data["gem"] = Self.headPacket(gem) }
                             }
                         }
                         self?.notifyListeners("takeChunk", data: data)

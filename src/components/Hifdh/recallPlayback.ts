@@ -77,18 +77,26 @@ export function playClip(audio: HTMLAudioElement, clip: RecallClip, signal: Abor
             audio.removeEventListener('loadedmetadata', ready);
             audio.removeEventListener('timeupdate', check);
             audio.removeEventListener('playing', playing);
+            audio.removeEventListener('seeked', tick);
+            audio.removeEventListener('ratechange', tick);
             audio.removeEventListener('pause', pauseTimer);
-            audio.removeEventListener('ended', done);
+            audio.removeEventListener('ended', ended);
             audio.removeEventListener('error', fail);
             signal.removeEventListener('abort', abort);
             audio.pause();
             return true;
         };
         const done = () => { if (clean()) resolve(); };
+        // WebKit can deliver the previous clip's queued events after src has
+        // been replaced on the same player. Never finish the new clip on them.
+        const ended = (event: Event) => {
+            if (event.isTrusted && !audio.ended) return;
+            done();
+        };
         const fail = () => { if (clean()) reject(Error('Lecture indisponible. Vérifiez la connexion puis réessayez.')); };
         const abort = () => { if (clean()) reject(new DOMException('Lecture arrêtée', 'AbortError')); };
         const check = () => {
-            if (clip.to !== undefined && audio.currentTime >= clip.to) done();
+            if (clip.to !== undefined && audio.currentTime >= clip.to && !audio.seeking && !audio.paused) done();
             else follow();
         };
         const pauseTimer = () => {
@@ -105,9 +113,10 @@ export function playClip(audio: HTMLAudioElement, clip: RecallClip, signal: Abor
         };
         const tick = () => {
             clearTimeout(timer);
-            if (clip.to === undefined) return;
-            if (audio.currentTime >= clip.to) done();
-            else timer = setTimeout(tick, Math.min(120, Math.max(20, (clip.to - audio.currentTime) * 1000)));
+            if (clip.to === undefined || audio.paused || audio.seeking || settled) return;
+            const remaining = (clip.to - audio.currentTime) / audio.playbackRate;
+            if (remaining <= 0) done();
+            else timer = setTimeout(tick, Math.min(120, Math.max(15, remaining * 1000)));
         };
         const ready = () => {
             if (clip.from >= audio.duration || (clip.to !== undefined && clip.to > audio.duration + .3)) { fail(); return; }
@@ -118,8 +127,10 @@ export function playClip(audio: HTMLAudioElement, clip: RecallClip, signal: Abor
         if (clip.from > 0 || clip.to !== undefined) audio.addEventListener('loadedmetadata', ready, {once:true});
         audio.addEventListener('timeupdate', check);
         audio.addEventListener('playing', playing);
+        audio.addEventListener('seeked', tick);
+        audio.addEventListener('ratechange', tick);
         audio.addEventListener('pause', pauseTimer);
-        audio.addEventListener('ended', done);
+        audio.addEventListener('ended', ended);
         audio.addEventListener('error', fail);
         audio.defaultPlaybackRate = rate;
         audio.src = clip.url;

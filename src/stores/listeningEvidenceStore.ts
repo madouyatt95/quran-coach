@@ -18,28 +18,32 @@ interface ListeningEvidenceState {
     remove: (id: string) => void;
 }
 
-const fallbackEntries = new Map<string, string>();
-const evidenceStorage = createJSONStorage(() => {
-    try {
-        const storage = profileStorage;
-        if (storage && typeof storage.getItem === 'function' && typeof storage.setItem === 'function' && typeof storage.removeItem === 'function') return storage;
-    } catch { /* Storage may be unavailable in tests or private browsing. */ }
-    return {
-        getItem: (key: string) => fallbackEntries.get(key) ?? null,
-        setItem: (key: string, value: string) => { fallbackEntries.set(key, value); },
-        removeItem: (key: string) => { fallbackEntries.delete(key); },
-    };
-});
+// History is best effort. A denied or full storage must not interrupt the
+// media 'ended' handler. Zustand still holds the current session in memory.
+const evidenceStorage = createJSONStorage(() => ({
+    getItem(key: string) {
+        try { return profileStorage.getItem(key); } catch { return null; }
+    },
+    setItem(key: string, value: string) {
+        try { profileStorage.setItem(key, value); } catch { /* memory only */ }
+    },
+    removeItem(key: string) {
+        try { profileStorage.removeItem(key); } catch { /* memory only */ }
+    },
+}));
+
+let nextLocalId = 0;
+const evidenceId = () => globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + ++nextLocalId;
 
 export const useListeningEvidenceStore = create<ListeningEvidenceState>()(persist((set) => ({
     entries: [],
     recordVerse: (surah, ayah, source) => set(state => {
         if (!Number.isInteger(surah) || surah < 1 || surah > 114 || !Number.isInteger(ayah) || ayah < 1) return state;
-        return { entries: [{ id: crypto.randomUUID(), surah, ayah, at: new Date().toISOString(), source }, ...state.entries].slice(0, 2000) };
+        return { entries: [{ id: evidenceId(), surah, ayah, at: new Date().toISOString(), source }, ...state.entries].slice(0, 2000) };
     }),
     recordSurah: surah => set(state => {
         if (!Number.isInteger(surah) || surah < 1 || surah > 114) return state;
-        return { entries: [{ id: crypto.randomUUID(), surah, at: new Date().toISOString(), source: 'lecteur' as const }, ...state.entries].slice(0, 2000) };
+        return { entries: [{ id: evidenceId(), surah, at: new Date().toISOString(), source: 'lecteur' as const }, ...state.entries].slice(0, 2000) };
     }),
     remove: id => set(state => ({ entries: state.entries.filter(entry => entry.id !== id) })),
 }), { name: 'quran-coach-listening-evidence-v1', storage: evidenceStorage }));

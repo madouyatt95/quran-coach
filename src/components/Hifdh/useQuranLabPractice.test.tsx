@@ -86,6 +86,7 @@ beforeEach(async () => {
         captures.push(capture);
         return {
             cancel: async () => {},
+            extractClip: (from: number, to: number) => [captures.indexOf(capture), from, to].join('/'),
             finish: async () => ({
                 sounds: capture.finalChunk?.sounds ?? [],
                 heads: { inter1_log_probs: capture.finalChunk?.early },
@@ -111,6 +112,24 @@ const nextVerse = references[1].units.filter(unit => unit !== 1);
 const omittedLastWord = () => packet([...firstVerse.slice(0,-5), ...nextVerse]);
 
 describe('corrections in a continuous Quran Lab take', () => {
+    it('starts on the next word when the learner dismisses an erroneous signal', async () => {
+        await act(async () => captures[0].chunk(packet([22,33,24,27,32,28,31,24,34,27,33])));
+        expect(practice.correction?.finding).toMatchObject({ kind:'haraka', word:2 });
+        await act(async () => { await practice.start({ fromWord:3, learnerAcceptedWord:2 }); });
+        expect(practice).toMatchObject({ status:'listening', resumedAt:3, correction:null, acceptedWord:{verse:1,word:2} });
+        await act(async () => captures[1].chunk(packet([24,34,27,33,2,31,7,31,9,...nextVerse])));
+        expect(currentAyah).toBe(2);
+    });
+
+    it('leaves a verse only once when its last flagged word is dismissed', async () => {
+        await act(async () => captures[0].chunk(omittedLastWord()));
+        expect(practice.correction?.finding).toMatchObject({ kind:'word', word:4 });
+        await act(async () => { await practice.start({ fromWord:5, learnerAcceptedWord:4 }); });
+        expect(practice).toMatchObject({status:'listening', resumedAt:1, correction:null});
+        expect(currentAyah).toBe(2);
+        expect(captures).toHaveLength(2);
+    });
+
     it('can interrupt a missed internal vowel before the next word, without finishing the take', async () => {
         const scoreLive=vi.fn();
         vi.stubGlobal('Worker',class {
@@ -276,6 +295,38 @@ describe('corrections in a continuous Quran Lab take', () => {
         await act(async () => captures[3].chunk(corrected));
         expect(practice.acceptedWord).toEqual({ verse:1,word:2 });
         expect(practice.correction?.finding).toMatchObject({ kind:'letter',word:3 });
+    });
+
+    it('compares only the latest isolated attempt and drops it when the new take is silent', async () => {
+        await act(async () => captures[0].chunk(packet([22,33,24,27,32,28,31,24,34,27,33])));
+        const original = practice.correction?.finding;
+        expect(original).toMatchObject({kind:'haraka',word:2});
+        await act(async () => { await practice.start({ fromWord:2, repeat:original }); });
+        await act(async () => captures[1].chunk({...packet([27,32,28,31]),endMs:900}));
+        expect(practice.correction?.clipUrl).toBe('1/0/280');
+        await act(async () => { await practice.start({fromWord:2, repeat:original, repeatClipUrl: practice.correction?.clipUrl}); });
+        expect(practice.correction?.clipUrl).toBe('1/0/280');
+        await act(async () => captures[2].event({type:'ended',reason:'silence'}));
+        expect(practice.correction?.clipUrl).toBeUndefined();
+        expect(practice.correction?.prompt).toBe('wait');
+    });
+
+    it('changes the cue after a repaired vowel is too long and accepts a fresh correct take', async () => {
+        await act(async () => captures[0].chunk(packet([22,33,24,27,32,28,31,24,34,27,33])));
+        const original = practice.correction?.finding;
+        expect(original).toMatchObject({kind:'haraka',word:2,expected:33});
+        await act(async () => { await practice.start({ fromWord:2,repeat:original }); });
+        const held = packet([27,36,28,31]);
+        held.sounds[1].lastMs = 280;
+        held.sounds[2] = {...held.sounds[2],firstMs:300,lastMs:350};
+        held.sounds[3] = {...held.sounds[3],firstMs:370,lastMs:420};
+        await act(async () => captures[1].chunk({...held,endMs:950}));
+        expect(practice.acceptedWord).toBeNull();
+        expect(practice.correction).toMatchObject({prompt:'listen',finding:{word:2,check:'short_to_long',correctedVowel:true}});
+        await act(async () => { await practice.start({fromWord:2,repeat:practice.correction?.finding}); });
+        await act(async () => captures[2].chunk({...packet([27,33,28,31]),endMs:870}));
+        expect(practice.acceptedWord).toEqual({verse:1,word:2});
+        expect(practice.correction).toBeNull();
     });
 
     it('rechecks the qalqala before advancing in pronunciation-only mode', async () => {

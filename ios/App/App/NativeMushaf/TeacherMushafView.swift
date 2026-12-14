@@ -56,6 +56,8 @@ struct TeacherMushafView: View {
     @State private var selectedStartWord: QvpWord?
     @State private var inspectedWord: QvpWord?
     @State private var selectedVerseHighlight: MushafVisualSelection? = nil
+    @State private var disputedMistake: StoredCoachMistake?
+    @State private var comparisonStyle: (page: QvpPage, handle: Int)?
     @State private var longPressTarget: LongPressWordTarget? = nil
     @State private var showGoTo = false
     @State private var showAppearance = false
@@ -485,6 +487,20 @@ struct TeacherMushafView: View {
                 scheduleResultAutoDismiss(for: newToast)
             }
         }
+        .confirmationDialog("Correction du mot", isPresented: Binding(get: { disputedMistake != nil }, set: { if !$0 { disputedMistake = nil } }), presenting: disputedMistake) { item in
+            Button("Ce mot était correct") {
+                voice.dismissLiveMistake(id: item.id)
+                if voice.lastReviewableMistake(surah: item.surah, ayah: item.ayah, word: item.word) == nil,
+                   let page = mushaf.page,
+                   let w = page.words.first(where: { $0.surah == item.surah && $0.ayah == item.ayah && $0.word == item.word }),
+                   let marker = persistentErrorHandles.removeValue(forKey: w.index) {
+                    page.removeHighlight(marker)
+                    mushaf.view.setNeedsDisplay()
+                }
+            }
+            Button("Annuler", role: .cancel) {}
+        } message: { item in Text(item.wordText) }
+        .onChange(of: voice.comparePhase) { _, _ in updateComparisonLetter() }
         .preferredColorScheme(ambiance.colorScheme)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: isReciting)
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: duo.hingeState)
@@ -513,7 +529,12 @@ struct TeacherMushafView: View {
             revealedGhostWords.removeAll()
             clearRecitationHighlights()
             if let p = mushaf.page {
-                let w = defaultStartWord(for: p)
+                // Initial loading and verse links can already select a word
+                // on the newly displayed page.
+                let selected = selectedStartWord.flatMap { selection in
+                    p.words.first { $0.wordKey == selection.wordKey }
+                }
+                let w = selected ?? defaultStartWord(for: p)
                 selectedStartWord = w
                 if let w {
                     voice.currentSurah = w.surah
@@ -1239,7 +1260,10 @@ struct TeacherMushafView: View {
     }
 
     private func handleWordLongPress(_ w: QvpWord, onPage tappedPage: Int) {
-        guard !isReciting else { return }
+        if isReciting {
+            disputedMistake = voice.lastReviewableMistake(surah: w.surah, ayah: w.ayah, word: w.word)
+            return
+        }
         if pureReadingMode { pureReadingMode = false }
         if mushaf.pageNo != tappedPage {
             mushaf.loadPage(tappedPage)
@@ -1453,7 +1477,31 @@ struct TeacherMushafView: View {
 
     // MARK: - Native QvpPage Visual Markers (Blue Live + Persistent Amber History)
 
+    private func updateComparisonLetter() {
+        if let old = comparisonStyle {
+            old.page.removeStyle(old.handle)
+            comparisonStyle = nil
+            mushaf.view.setNeedsDisplay()
+        }
+        guard voice.comparePhase.isActive, let f = voice.finding, f.brainFinding.kind != .word,
+              let page = mushaf.page, let scalar = f.expectedGlyph.unicodeScalars.first,
+              f.expectedGlyph != f.wordText, let word = page.words.first(where: {
+                  $0.surah == f.surah && $0.ayah == f.ayah && $0.word == f.wordInAyah
+              }) else { return }
+        var indices: [Int] = []
+        for i in 0..<word.text.unicodeScalars.count {
+            guard let letter = page.letter(word.index, i) else { break }
+            if letter.codePoint == scalar.value { indices.append(i) }
+        }
+        guard indices.count == 1, let i = indices.first else { return }
+        let handle = page.style(QvpKit.Selector.letter(word.index, i, QvpLetterPart.BODY_AND_DOTS),
+                                0x984c10ff, transitionMs: 120, layer: QvpLayer.TOP)
+        if handle != 0 { comparisonStyle = (page, handle) }
+        mushaf.view.setNeedsDisplay()
+    }
+
     private func clearRecitationHighlights() {
+        if let old = comparisonStyle { old.page.removeStyle(old.handle); comparisonStyle = nil }
         guard let p = mushaf.page else { return }
         if hlActiveVerseHandle != 0 { p.removeHighlight(hlActiveVerseHandle); hlActiveVerseHandle = 0 }
         if hlReadWordsHandle != 0 { p.removeHighlight(hlReadWordsHandle); hlReadWordsHandle = 0 }
@@ -2040,7 +2088,8 @@ struct TeacherMushafView: View {
                 HStack(spacing: 6) {
                     Image(systemName: f.isTimingStyle ? "clock.arrow.circlepath" : "graduationcap.fill")
                         .font(.system(size: 15, weight: .bold))
-                    Text(f.headerTitle)
+                    Text(f.displayTitle)
+                        .accessibilityIdentifier("coach-diagnosis-\(f.surah)-\(f.ayah)-\(f.wordInAyah)")
                         .font(.system(size: 16, weight: .bold))
                 }
                 .foregroundStyle(accent)
@@ -2102,7 +2151,7 @@ struct TeacherMushafView: View {
                                 .font(.system(size: 25, weight: .bold))
                                 .foregroundStyle(accent)
                         }
-                        Text(f.detailText)
+                        Text(f.displayDetail)
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
@@ -2235,7 +2284,8 @@ struct TeacherMushafView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Circle().fill(accent).frame(width: 7, height: 7)
-                    Text(f.headerTitle)
+                    Text(f.displayTitle)
+                        .accessibilityIdentifier("coach-diagnosis-\(f.surah)-\(f.ayah)-\(f.wordInAyah)")
                         .font(.system(size: 12.5, weight: .bold))
                         .foregroundStyle(accent)
                         .lineLimit(1)
@@ -2245,10 +2295,13 @@ struct TeacherMushafView: View {
                             .foregroundStyle(accent.opacity(0.85))
                     }
                 }
-                Text(f.detailText)
+                Text(f.displayDetail)
+                    .accessibilityIdentifier("coach-specific-instruction")
+                    .accessibilityValue(voice.acousticTestEvidence)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Color(red: 0.34, green: 0.28, blue: 0.20))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.9)
             }
 
             Spacer(minLength: 4)
@@ -2382,12 +2435,17 @@ struct TeacherMushafView: View {
             HStack(spacing: 7) {
                 VStack(alignment: .trailing, spacing: 1) {
                     Text("\(activeSurahName) (\(voice.currentAyah))")
+                        .accessibilityIdentifier("coach-current-verse")
+                        #if DEBUG
+                        .accessibilityValue(voice.testPhones)
+                        #endif
                         .font(.system(size: 13, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.82)
                         .foregroundStyle(ambiance == .nightEmerald ? softGreen : Color(red: 0.08, green: 0.34, blue: 0.18))
                     if voice.phase == .correctingListening {
                         Text("Répète et continue…")
+                            .accessibilityIdentifier("coach-retry-ready")
                             .font(.system(size: 10.5, weight: .semibold))
                             .lineLimit(1)
                             .foregroundStyle(trackBlue)

@@ -6,7 +6,7 @@ import { isBriefVowel, type HeardSound, type PronunciationChunk, type Pronunciat
 export type { TajwidCoachOptions } from '../../lib/quranLabFeedback';
 export type TajwidPace = { shortVowels: number[]; twoCountVowels: number[] };
 export const tajwidCoachDefaults: TajwidCoachOptions = { madd: true, qalqalah: false };
-export const isTimingFinding = (finding: QuranLabFinding) => finding.check === 'madd' || finding.check === 'qalqalah';
+export const isTimingFinding = (finding: QuranLabFinding) => finding.check === 'madd' || finding.check === 'qalqalah' || finding.check === 'gemination';
 
 const shortVowel = (id: number) => id >= 31 && id <= 33;
 const longVowel = (id: number) => id >= 34 && id <= 36;
@@ -64,13 +64,14 @@ type Result = { checked: boolean; finding?: QuranLabFinding; pending?: true };
 export function createTajwidTimingCoach(calibration: unknown, context: string, preset: QuranLabPreset, settings: TajwidCoachOptions, pace: TajwidPace) {
     const checks=createQuranLabTimingChecks(calibration,context,preset,{madd:false,qalqalah:settings.qalqalah});
     const sensitiveMadd=createQuranLabTimingChecks(calibration,context,'very_sensitive',{madd:false,qalqalah:false});
-    const timing=acousticFrames(38), qalqalah=acousticFrames(3);
+    const timing=acousticFrames(38), qalqalah=acousticFrames(3), gem=acousticFrames(2);
     const countedShort=new WeakSet<PronunciationSite>(), countedTwo=new WeakSet<PronunciationSite>();
     let throughMs=0;
     function update(chunk: PronunciationChunk) {
         // firstFrame counts 40 ms decoder frames. Both timing heads use 20 ms frames.
         timing.update(chunk.firstFrame*2,chunk.timing);
         qalqalah.update(chunk.firstFrame*2,chunk.qalqalah);
+        gem.update(chunk.firstFrame*2,chunk.gem);
         throughMs=chunk.endMs ?? timing.length*QURAN_LAB_TIMING_MS;
     }
 
@@ -111,6 +112,11 @@ export function createTajwidTimingCoach(calibration: unknown, context: string, p
             const span=spans[index];
             const base={ unit:site.unit, word:site.word, expected:site.id,
                 fromMs:(first+span.from)*QURAN_LAB_TIMING_MS, toMs:(first+span.to)*QURAN_LAB_TIMING_MS };
+            if (target?.check === 'gemination') {
+                const result = checks.gemination(gem.slice(first + span.from, first + span.to),target.experimental);
+                if (!result) return { checked:false };
+                return result.valid ? { checked:true } : { checked:true, finding:{ ...target, ...base } };
+            }
             if (settings.madd && longVowel(site.id) && (!target || target.check==='madd')) {
                 const note=annotations?.lengthening.find(note=>note.unit===site.unit);
                 const atStop=stopped && index===sites.length-2 && consonant(sites[index+1].id);

@@ -1,3 +1,4 @@
+import { RecentCoachAudio } from './recentCoachAudio';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import type { TajweedDecoded, TajweedHeads } from '@quran-lab/tajweedformer';
 import type { QuranLabWorkerInput } from '../../lib/quranLabPracticeWorker';
@@ -11,7 +12,7 @@ const sessionHeads = [...heads,'conf'];
 export type VoiceEvent = { type: 'speechStarted' | 'interrupted' } | { type: 'ended'; reason: string; error?: unknown };
 export type VoiceReference = { units: number[]; wordCount: number };
 type VoiceTakeResult = { sounds: HeardSound[]; heads: QuranLabWorkerInput['heads'] };
-export type VoiceTake = { finish: () => Promise<VoiceTakeResult>; cancel: () => Promise<void>; push?: (audio: Float32Array) => void | Promise<void> };
+export type VoiceTake = { extractClip?: (fromMs: number, toMs: number) => string | null; finish: () => Promise<VoiceTakeResult>; cancel: () => Promise<void>; push?: (audio: Float32Array) => void | Promise<void> };
 export type VoiceModel = {
     context: string;
     wordBar: number;
@@ -42,7 +43,7 @@ const native = registerPlugin<{
     trace: (input: {message: string}) => Promise<void>;
     addListener(event: 'downloadProgress', callback: (progress: { done: number; total: number }) => void): Promise<PluginListenerHandle>;
     addListener(event: 'takeChunk', callback: (chunk: Omit<PronunciationChunk,'early'|'final'|'timing'|'qalqalah'> &
-        { id: string; early?: NativeHead; final?: NativeHead; timing?: NativeHead; qalqalah?: NativeHead }) => void): Promise<PluginListenerHandle>;
+        { id: string; early?: NativeHead; final?: NativeHead; timing?: NativeHead; qalqalah?: NativeHead; gem?: NativeHead }) => void): Promise<PluginListenerHandle>;
     addListener(event: 'takeEvent', callback: (event: { id: string; type: 'speechStarted' | 'interrupted' | 'ended'; reason?: string; code?: string }) => void): Promise<PluginListenerHandle>;
 }>('QuranLabVoice');
 
@@ -89,8 +90,9 @@ async function nativeTake(onChunk: (chunk: PronunciationChunk) => void, onEvent:
     try {
         listeners.push(await native.addListener('takeChunk',chunk=>{
             if (chunk.id!==id||signal.aborted) return;
-            const {early,final,timing,qalqalah,sounds,settled,firstFrame,endMs}=chunk;
-            onChunk({sounds,settled,firstFrame,endMs,early:decodeHead(early),final:decodeHead(final),timing:decodeHead(timing),qalqalah:decodeHead(qalqalah)});
+            const {early,final,timing,qalqalah,gem,sounds,settled,firstFrame,endMs}=chunk;
+            onChunk({sounds,settled,firstFrame,endMs,early:decodeHead(early),final:decodeHead(final),
+                timing:decodeHead(timing),qalqalah:decodeHead(qalqalah),gem:decodeHead(gem)});
         }));
         listeners.push(await native.addListener('takeEvent',event=>{
             if (event.id!==id||signal.aborted) return;
@@ -167,7 +169,7 @@ function readHeads(result: TajweedHeads): QuranLabWorkerInput['heads'] {
 
 async function connectWeb(): Promise<VoiceClient> {
     if (!webKey) throw new Error('Clé web absente');
-    const {TajweedClient}=await import('@quran-lab/tajweedformer');
+    const {TajweedClient, Microphone}=await import('@quran-lab/tajweedformer');
     const client=await TajweedClient.create({key:webKey});
     return {
         download:async progress=>{
@@ -186,7 +188,7 @@ async function connectWeb(): Promise<VoiceClient> {
                     await model.reference.fetch();
                     return model.reference.units(surah,ayah);
                 },
-                listen:async(onChunk,onEvent,signal,silenceMs,shared,timed,lightweight)=>{
+                listen:async(onChunk,onEvent,signal,silenceMs,shared,timed,lightweight,captureAudio)=>{
                     signal.throwIfAborted();
                     const options: NonNullable<Parameters<typeof model.listen>[0]> = {context,heads:lightweight ? ['log_probs','conf'] : sessionHeads,endOnSilenceMs:silenceMs,
                         onChunk:chunk=>onChunk({sounds:readSounds(chunk.decoded),settled:chunk.decoded.settled,
@@ -194,14 +196,54 @@ async function connectWeb(): Promise<VoiceClient> {
                             early:lightweight ? undefined : chunk.heads.get('inter1_log_probs')??undefined,
                             final:lightweight ? undefined : chunk.heads.get('log_probs')??undefined,
                             timing:timed && !lightweight ? chunk.heads.get('timing_log_probs')??undefined : undefined,
+                            gem:timed && !lightweight ? chunk.heads.get('gem')??undefined : undefined,
                             qalqalah:timed && !lightweight ? chunk.heads.get('attr_qalqalah')??undefined : undefined}),
                         onEvent:event=>{if(event.type==='speechStarted'||event.type==='interrupted'||event.type==='ended')onEvent(event);},
                     };
-                    const session = shared ? model.session(options) : await model.listen(options);
+                    const mic = captureAudio && !shared ? await Microphone.open() : null;
+                    const audio = mic ? new RecentCoachAudio() : null;
+                    let closed = false;
+                    const close = () => {
+                        if (closed) return;
+                        closed = true;
+                        mic?.close();
+                        signal.removeEventListener('abort', close);
+                        document.removeEventListener('visibilitychange', hidden);
+                        window.removeEventListener('pagehide', interrupt);
+                    };
+                    const interrupt = () => {
+                        if (closed) return;
+                        close();
+                        onEvent({ type: 'interrupted' });
+                    };
+                    const hidden = () => { if (document.hidden) interrupt(); };
+                    let session;
+                    try {
+                        signal.throwIfAborted();
+                        session = mic ? model.session({ ...options, sampleRate: mic.sampleRate })
+                            : shared ? model.session(options) : await model.listen(options);
+                    } catch (error) {
+                        mic?.close();
+                        throw error;
+                    }
+                    if (mic && audio) {
+                        signal.addEventListener('abort', close, { once: true });
+                        document.addEventListener('visibilitychange', hidden);
+                        window.addEventListener('pagehide', interrupt);
+                        void (async () => {
+                            for await (const samples of mic.samples()) {
+                                if (closed || signal.aborted) break;
+                                audio.append(samples, mic.sampleRate);
+                                session.push(samples);
+                            }
+                        })().catch(() => { if (!signal.aborted) interrupt(); });
+                    }
                     return {
-                        cancel:()=>session.cancel(),
+                        extractClip: audio ? (from, to) => audio.clip(from, to) : undefined,
+                        cancel:()=>{ close(); return session.cancel(); },
                         push: shared ? audio => session.push(audio) : undefined,
                         finish:async()=>{
+                            close();
                             const output=await session.finish();
                             return {sounds:readSounds(output.decoded()),heads:readHeads(output)};
                         },

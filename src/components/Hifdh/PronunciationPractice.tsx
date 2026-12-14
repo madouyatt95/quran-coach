@@ -6,7 +6,7 @@ import type { PracticeFinding } from './pronunciationFeedback';
 import type { TajwidCoachOptions } from './pronunciationTiming';
 
 type Practice = ReturnType<typeof useQuranLabPractice>;
-export type CoachExample = 'word' | 'context';
+export type CoachExample = 'word' | 'context' | 'compare';
 const labels = {
     cons_sub: 'Lettre incorrecte',
     cons_del: 'Lettre manquante',
@@ -30,7 +30,7 @@ export function coachTargetWord({surah,ayah,words,matchesPrint,finding}:{
 
 export function usePronunciationControls({ practice, enabled, startWord, finding, playModel, stopModel, primeModel, onWord }: {
     practice: Practice; enabled: boolean; startWord: number; finding?: PracticeFinding;
-    playModel: (finding?: PracticeFinding, example?: CoachExample, isRetry?: boolean) => Promise<boolean | undefined>;
+    playModel: (finding?: PracticeFinding, example?: CoachExample, isRetry?: boolean, unclear?: boolean) => Promise<boolean | undefined>;
     stopModel: () => void; primeModel: () => void; onWord: (index: number) => void;
 }) {
     const [silentModel, setSilentModel] = useState<PracticeFinding | null>(null);
@@ -43,7 +43,7 @@ export function usePronunciationControls({ practice, enabled, startWord, finding
         void practice.start(options);
     }
     function begin() {
-        if (finding) start({ fromWord: finding.word, repeat: practice.correction?.finding });
+        if (finding) start({ fromWord: finding.word, repeat: practice.correction?.finding, repeatClipUrl: practice.correction?.clipUrl });
         else if (['done','error'].includes(practice.status) && practice.resumedAt > 1) start({ fromWord: practice.resumedAt });
         else start({ printedWord: startWord });
     }
@@ -57,18 +57,21 @@ export function usePronunciationControls({ practice, enabled, startWord, finding
         const isRetry = prompt === 'repeat' || prompt === 'unclear';
         const scope=example.current ?? 'word';
         example.current=undefined;
-        // Systematically explain the error & re-pronounce the exact word on EVERY finding and retry!
-        void actions.current.playModel(finding, scope, isRetry).then(played=>{
+        void actions.current.playModel(finding, scope, isRetry, prompt === 'unclear').then(played=>{
             if (!current || document.hidden) return;
             if (!played) setSilentModel(finding);
-            if (!holdAfterModel) actions.current.start({fromWord:finding.word,repeat:finding,repeatPrompt:prompt==='unclear'?'unclear':undefined});
+            if (!holdAfterModel) actions.current.start({fromWord:finding.word,repeat:finding,repeatClipUrl:correction.clipUrl,repeatPrompt:prompt==='unclear'?'unclear':undefined});
         });
         return ()=>{current=false;};
     },[correction]);
-    async function skip() {
+    async function skip(confirmedByLearner = false) {
         if (!finding) return;
         if (['opening','listening','analyzing'].includes(practice.status)) await practice.cancel();
-        start(finding.kind==='word' ? {fromWord:finding.word,skipWordIssue:true} : {fromWord:finding.word,omitUnit:finding.unit});
+        if (confirmedByLearner) {
+            start({ fromWord: finding.word + 1, learnerAcceptedWord: finding.word });
+        } else {
+            start(finding.kind === 'word' ? { fromWord: finding.word, skipWordIssue: true } : { fromWord: finding.word, omitUnit: finding.unit });
+        }
     }
     async function replay(scope: CoachExample = 'word') {
         if (practice.correction) {

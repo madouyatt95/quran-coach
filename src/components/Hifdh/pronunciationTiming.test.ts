@@ -8,6 +8,7 @@ const calibration = { contexts: { test: {
         fixed2: {'2|4': 1.5, '4|6': 3}, lazim: { status: 'experimental', '2|4': 1.5, '4|6': 3 },
     } },
     qalqalah: { status: 'experimental', tau: .4 },
+    gemination: { status:'validated', tau:.6 },
 } } };
 
 const newPace = (): TajwidPace => ({ shortVowels:[], twoCountVowels:[] });
@@ -30,6 +31,21 @@ function packet(tokens: [id:number, frames:number][], burst = .1, silence = 20):
 }
 
 describe('Madd and qalqala during memorisation', () => {
+    it('requires fresh acoustic evidence before accepting a shadda', () => {
+        const sites = pronunciationSites([22,31,9],1);
+        const target = {kind:'shadda',check:'gemination',unit:0,word:1,experimental:false} as const;
+        const chunk = packet([[22,5],[31,2],[9,4]]);
+        for (const held of [undefined,.2,.9]) {
+            const coach = createTajwidTimingCoach(calibration,'test','strict',tajwidCoachDefaults,newPace());
+            const frames = chunk.timing!.frames;
+            const gem = held === undefined ? undefined : {frames,classes:2,values:Array(frames).fill([1-held,held]).flat()};
+            coach.update({...chunk,gem});
+            const result = coach.repeat(sites,chunk.sounds,undefined,target,true);
+            expect(result.checked).toBe(held !== undefined);
+            expect(result.finding?.kind).toBe(held === .2 ? 'shadda' : undefined);
+        }
+    });
+
     it('measures a settled madd during recitation and rechecks its duration before resuming', () => {
         const pace = newPace();
         const sites = pronunciationSites([22,31,9,33,1,7,34,11,32,1,12,31],1);

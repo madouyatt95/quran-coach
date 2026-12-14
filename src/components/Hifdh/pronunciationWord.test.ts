@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pronunciationSites, type HeardSound } from './pronunciationLive';
-import { matchRepeatedWord, wordPractice } from './pronunciationWord';
+import { changedVowelOnRepeat, matchRepeatedWord, wordPractice } from './pronunciationWord';
 
 const units = [4, 31, 26, 31, 12, 31, 24, 33, 1, 24, 25, 31, 24, 34, 2, 32, 23, 31, 4, 33, 1, 28, 31, 11, 36, 7, 33];
 const sites = pronunciationSites(units, 1);
@@ -12,6 +12,45 @@ const sounds = (ids: number[], confidence = .99): HeardSound[] => ids.map((id, i
 }));
 
 describe('isolated word repetition', () => {
+    it('reassesses the same word after an omission, a wrong vowel and a prolonged vowel', () => {
+        const word = pronunciationSites([22,33,24],1);
+        const mistake = changedVowelOnRepeat(word,sounds([22,31,24]),{kind:'word'})!;
+        expect(mistake).toMatchObject({kind:'haraka',expected:33,heard:31,unit:1});
+        const held = sounds([22,36,24]);
+        held[1].lastMs = 270;
+        held[2] = {...held[2],firstMs:280,lastMs:340};
+        const duration = changedVowelOnRepeat(word,held,mistake)!;
+        expect(duration).toMatchObject({check:'short_to_long',unit:1});
+        expect(changedVowelOnRepeat(word,sounds([22,33,24]),duration)).toBeUndefined();
+        const retry = wordPractice(word,duration,'قُلْ')!;
+        expect(matchRepeatedWord(retry,sounds([22,33,24]),1,true)).toMatchObject({status:'matched',consumed:3});
+    });
+
+    it('recognises a repaired consonant and identifies a new internal vowel at a stop', () => {
+        const word = pronunciationSites([2,31,7,31,9,33,30],1);
+        const first = { ...finding, unit:0, word:1, expected:2, heard:28 };
+        const attempt = sounds([2,32,7,31,9]);
+        expect(changedVowelOnRepeat(word,attempt,first)).toMatchObject({check:'vowel_sub',unit:1,heard:32});
+        attempt[0].confidence = .57;
+        expect(changedVowelOnRepeat(word,attempt,first)).toBeUndefined();
+        expect(changedVowelOnRepeat(word,sounds([28,32,7,31,9]),first)).toBeUndefined();
+    });
+
+    it('identifies a new onset vowel on a partial repetition only with acoustic corroboration', () => {
+        const word = pronunciationSites([2,31,7,31,9],1);
+        const first = { ...finding, unit:0, word:1, expected:2, heard:28 };
+        const attempt = sounds([2,32,31]);
+        expect(changedVowelOnRepeat(word,attempt,first,() => false)).toBeUndefined();
+        expect(changedVowelOnRepeat(word,attempt,first,(target,heard) => target === 31 && heard.id === 32))
+            .toMatchObject({kind:'haraka', unit:1, expected:31, heard:32});
+    });
+
+    it('avoids diagnosing an uncertain vowel, a short decoder stretch or a pause ending', () => {
+        const word = pronunciationSites([22,33,24,31],1);
+        for (const take of [sounds([22,31,24],.5),sounds([22,36,24]),sounds([22,33,24,32]),sounds([22,33,24])]) {
+            expect(changedVowelOnRepeat(word,take,{kind:'word'})).toBeUndefined();
+        }
+    });
     const practice = wordPractice(sites, finding, 'ٱلْمَلَـٰٓئِكَةُ')!;
 
     it('validates the whole word including the article as spoken in the long-press recording', () => {

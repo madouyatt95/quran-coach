@@ -12,7 +12,7 @@ function openingsFor(next: Reference, wasl: boolean, count: number) {
 }
 
 export function omittedBeforeNextVerse(current: Reference, next: Reference, sounds: readonly HeardSound[],
-    nextStartsWithWasl: boolean, afterRepeat?: { repeatsAtVerseStart: boolean }): boolean {
+    nextStartsWithWasl: boolean, afterRepeat?: { repeatsAtVerseStart: boolean }, minimumOpeningSounds?: number): boolean {
     if (current.vowelsOnly || next.vowelsOnly || next.phonemes.length < 4) return false;
     const lastWord = current.positions.indexOf(current.wordCount);
     if (lastWord < 2 && !(lastWord === 0 && afterRepeat && next.phonemes.length >= 5)) return false;
@@ -36,7 +36,11 @@ export function omittedBeforeNextVerse(current: Reference, next: Reference, soun
         const intact = [...ending, ...start];
         // Require an unambiguous change to the next verse, including beyond a shared first sound.
         if (ending.length >= start.length || start.filter((id, i) => id !== intact[i]).length < 2) return false;
-        return start.every((id, i) => heard[lastWord+i]?.id === id && (heard[lastWord+i].confidence ?? 0) >= .9);
+        const available = Math.min(start.length, heard.length - lastWord);
+        if (available < (minimumOpeningSounds ?? start.length)) return false;
+        const heardOpening = start.slice(0, available);
+        if (minimumOpeningSounds !== undefined && heardOpening.filter((id, i) => id !== intact[i]).length < 2) return false;
+        return heardOpening.every((id, i) => heard[lastWord+i]?.id === id && (heard[lastWord+i].confidence ?? 0) >= .9);
     });
 }
 

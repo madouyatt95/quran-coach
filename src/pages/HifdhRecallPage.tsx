@@ -298,6 +298,7 @@ function Recall({
     const [qlHeardWords, setQlHeardWords] = useState<Set<string>>(new Set());
 
     const sessionStats = useCoachSessionStats();
+    const [reviewMistake, setReviewMistake] = useState<CoachMistake | null>(null);
     const narration = useMemoryAudio(setAyah);
     const audioStatus = narration.label;
     const stopExcerpts = narration.stop;
@@ -478,7 +479,7 @@ function Recall({
         finding,
         startWord,
         playModel: listenPronunciation,
-        stopModel: stopExcerpts,
+        stopModel: () => { webCoachDirector.stop(); stopExcerpts(); },
         primeModel: () => {
             narration.prime();
             webCoachDirector.prime();
@@ -1125,10 +1126,10 @@ function Recall({
     }
 
     function listenVerse() {
-        void listen(() => [oneVerse(ayah)]);
+        void listen(() => [oneVerse(ayah)], 'Fin du verset', preferences);
     }
 
-    function listenPronunciation(targetFinding?: PracticeFinding, _scope: CoachExample = 'word', isRetry = false) {
+    function listenPronunciation(targetFinding?: PracticeFinding, _scope: CoachExample = 'word', isRetry = false, unclear = false) {
         if (!targetFinding) return listen(() => [oneVerse(ayah)]);
         const verseKey = chapter.id + ':' + ayah;
         const target = pronunciationPractice.matchesPrint ? targetFinding.word : printedRecallWord(verseKey, targetFinding.word);
@@ -1138,15 +1139,20 @@ function Recall({
             : [target, target];
         const wordText = words.slice(Math.max(0, firstW - 1), lastW).join(' ') || words[target - 1] || '';
         stopExcerpts();
+        if (_scope === 'compare') {
+            const clip = pronunciationPractice.correction?.clipUrl;
+            const reference = quranWordAudioUrl(verseKey, target);
+            return clip && reference ? webCoachDirector.compareWord(clip, reference) : Promise.resolve(false);
+        }
         return webCoachDirector.guideCorrection({
             finding: targetFinding,
             surah: chapter.id,
             ayah,
             wordPosition: target,
             wordText,
-            reciterId: edition.reciter,
             lang,
             isRetry,
+            unclear,
             speakExplanation: coachStyle === 'sheikh',
         });
     }
@@ -1179,13 +1185,14 @@ function Recall({
     }
 
     function changePlayer(change: Partial<MemoryPlayerPreferences>) {
-        if (Object.keys(change).some(option => option !== 'phonetics' && option !== 'translation')) stopExcerpts();
+        const changesPace = change.speed !== undefined || change.repetitions !== undefined;
+        const changesPlan = change.unit !== undefined || change.loop !== undefined || change.alternate !== undefined ||
+            (change.progressive !== undefined && !changesPace);
+        if (changesPlan) stopExcerpts();
         savePlayerPreferences(change);
-    }
-
-    function changeDockPace(change: Partial<MemoryPlayerPreferences>) {
-        savePlayerPreferences(change);
-        narration.updatePace(useMemoryPlayerPreferences.getState().options);
+        if (!changesPlan && changesPace) {
+            narration.updatePace(useMemoryPlayerPreferences.getState().options);
+        }
     }
 
     function listenWords(surah: number, verse: number, first: number, _last: number, _count: number) {
@@ -1432,22 +1439,24 @@ function Recall({
                     last={lastFindingToken}
                     finding={finding}
                     phase={turnPhase}
+                    uncertain={pronunciationPractice.correction?.prompt === 'unclear'}
                     userClipUrl={pronunciationPractice.correction?.clipUrl}
-                    onCompare={() => {
-                        const url = pronunciationPractice.correction?.clipUrl;
-                        if (!url) {
-                            void pronunciationControls.replay();
-                            return;
-                        }
-                        const audio = new Audio(url);
-                        audio.onended = () => void pronunciationControls.replay();
-                        audio.onerror = () => void pronunciationControls.replay();
-                        void audio.play().catch(() => void pronunciationControls.replay());
-                    }}
+                    onCompare={() => void pronunciationControls.replay('compare')}
                     onReplay={() => void pronunciationControls.replay()}
                     onRetry={beginFromDock}
                     onSkip={handleSkipCorrection}
                 />
+            )}
+
+            {reviewMistake && !showingSummary && (
+                <MemorySheet title={reviewMistake.wordText} onClose={() => setReviewMistake(null)}>
+                    <button type="button" className="memory-primary" onClick={() => {
+                        setReviewMistake(null);
+                        if (!sessionStats.dismissLiveMistake(reviewMistake)) return;
+                        if (finding && reviewMistake.surah === chapter.id && reviewMistake.ayah === ayah &&
+                            reviewMistake.word === printedVoicePosition) void pronunciationControls.skip(true);
+                    }}>Ce mot était correct</button>
+                </MemorySheet>
             )}
 
             {showingSummary && sessionStats.summary && (
@@ -1600,19 +1609,10 @@ function Recall({
                             onChangeLang={setLang}
                             finding={showingCorrection ? finding : null}
                             wordText={sheikhFindingWord}
+                            uncertainText={pronunciationPractice.correction?.prompt === 'unclear' ? copy.correction.promptRepeatClearer : undefined}
                             userClipUrl={pronunciationPractice.correction?.clipUrl}
                             canRetry={turnPhase === 'retry' || turnPhase === 'silent'}
-                            onCompare={() => {
-                                const url = pronunciationPractice.correction?.clipUrl;
-                                if (!url) {
-                                    void pronunciationControls.replay();
-                                    return;
-                                }
-                                const audio = new Audio(url);
-                                audio.onended = () => void pronunciationControls.replay();
-                                audio.onerror = () => void pronunciationControls.replay();
-                                void audio.play().catch(() => void pronunciationControls.replay());
-                            }}
+                            onCompare={() => void pronunciationControls.replay('compare')}
                             onReplay={() => void pronunciationControls.replay()}
                             onRetry={beginFromDock}
                             onSkip={handleSkipCorrection}
@@ -1628,6 +1628,14 @@ function Recall({
                         layout={layout}
                         onSpread={setSpread}
                         onHint={hint}
+                        onReviewHold={word => {
+                            if (!isTeacherMode) return false;
+                            const [surah, verse] = word.verseKey.split(':').map(Number);
+                            const item = sessionStats.lastReviewableMistake(surah, verse, word.position);
+                            if (!item) return false;
+                            setReviewMistake(item);
+                            return true;
+                        }}
                         onStudy={async () => stopExcerpts()}
                         onVerse={a => {
                             if (a >= 1 && a <= chapter.count) {
@@ -1737,7 +1745,7 @@ function Recall({
                                             progress={`${narration.round}/${narration.total}`}
                                             disabled={running || pronunciationBusy || !!prompt}
                                             onPlay={playPassage}
-                                            onChange={changeDockPace}
+                                            onChange={changePlayer}
                                         />
                                     ) : (
                                         <button

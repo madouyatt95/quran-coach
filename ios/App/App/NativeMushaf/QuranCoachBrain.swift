@@ -44,6 +44,7 @@ struct PronunciationChunk {
     let final: QuranLabHead?
     let timing: QuranLabHead?
     let qalqalah: QuranLabHead?
+    var gem: QuranLabHead? = nil
 }
 
 struct PronunciationSite: Hashable {
@@ -84,6 +85,19 @@ enum FindingKind: String {
     case qalqalah
 }
 
+struct BrainFindingSnapshot: Equatable {
+    let kind: FindingKind
+    let check: String
+    let unit: Int
+    let word: Int
+    let expected: Int?
+    let heard: Int?
+    let counts: [Int]?
+    let fromMs: Int?
+    let toMs: Int?
+    let incomplete: Bool
+}
+
 struct BrainFinding: Identifiable {
     let id = UUID()
     let kind: FindingKind
@@ -112,6 +126,14 @@ struct TajwidCoachOptions {
 }
 
 enum Phoneme {
+    /// String.hasPrefix compares extended grapheme clusters. A vocalized
+    /// lām (sukūn, shadda…) is not equal to the bare letter in "ٱل".
+    static func beginsWithArticle(_ text: String) -> Bool {
+        var letters = text.unicodeScalars.lazy.filter { $0.properties.generalCategory == .otherLetter }.makeIterator()
+        guard let alif = letters.next(), alif.value == 0x0671 || alif.value == 0x0627 else { return false }
+        return letters.next()?.value == 0x0644
+    }
+
     static let vocabularySize = 38
     static let timingMs = 20
     static let qalqalahUnits: Set<Int> = [3, 6, 9, 17, 22]
@@ -122,6 +144,11 @@ enum Phoneme {
     @inline(__always) static func isVowel(_ u: Int) -> Bool { u >= 31 && u <= 36 }
     @inline(__always) static func isVoiced(_ u: Int) -> Bool { u >= 2 && u <= 37 }
 
+    /// Compare the vowel's identity independently of its measured duration.
+    static func sameSound(_ expected: Int, _ heard: Int) -> Bool {
+        expected == heard || (isVowel(expected) && isVowel(heard) && abs(expected - heard) == 3)
+    }
+
     @inline(__always)
     static func isBriefVowel(expected: Int, heard: HeardSound, next: HeardSound?) -> Bool {
         guard isShortVowel(expected), heard.id == expected + 3,
@@ -129,6 +156,15 @@ enum Phoneme {
               let next, isConsonant(next.id),
               next.firstMs - heard.firstMs <= 200 else { return false }
         return true
+    }
+
+    /// The release burst can produce a brief vowel-like token between the
+    /// stopped consonant and the following consonant.
+    static func isQalqalahRelease(_ bonus: HeardSound, before next: HeardSound, after consonant: HeardSound) -> Bool {
+        qalqalahUnits.contains(consonant.id) && isShortVowel(bonus.id) && isConsonant(next.id)
+            && (0...65).contains(bonus.lastMs - bonus.firstMs)
+            && (0...120).contains(bonus.firstMs - consonant.lastMs)
+            && next.firstMs >= bonus.lastMs && next.firstMs - bonus.firstMs <= 150
     }
 
     @inline(__always)
@@ -666,6 +702,36 @@ enum QuranLabScorer {
         )
     }
 
+    /// Compare the two already anchored word fragments with just one letter
+    /// changed. The phoneme peaks can straddle frames for a short consonant.
+    static func supportsConsonantEdit(
+        units: [Int], at index: Int, observed: Int?, final: QuranLabHead, early: QuranLabHead,
+        calibration: QuranLabCalibration?, context: String, preset: QuranLabPreset,
+        exactContext: Bool = false, evidence: ((Double, Double, Double?) -> Void)? = nil
+    ) -> Bool {
+        guard units.indices.contains(index), Phoneme.isConsonant(units[index]),
+              (observed.map { Phoneme.isConsonant($0) && $0 != units[index] } ?? true),
+              final.frames == early.frames, final.frames >= units.count, final.frames <= 45,
+              readHead(final, classes: Phoneme.vocabularySize) != nil,
+              readHead(early, classes: Phoneme.vocabularySize) != nil else { return false }
+        let edit = Alternative(check: observed == nil ? "cons_del" : "cons_sub", position: index, remove: 1, replacement: observed)
+        let late = computeLikelihoods(head: final, path: units, mergeBar: false)
+        let first = computeLikelihoods(head: early, path: units, mergeBar: true)
+        let lateRatio = late.alternative(edit) - late.base
+        let firstRatio = first.alternative(edit) - first.base
+        evidence?(lateRatio, firstRatio, calibration?.contexts[context]?.sites[edit.check]?.thresholds[preset.rawValue])
+        guard lateRatio.isFinite, firstRatio.isFinite else { return false }
+        if let params = calibration?.contexts[context], let fusion = params.fusion,
+           let weight = fusion.a[edit.check], (0...1).contains(weight),
+           let limit = params.sites[edit.check]?.thresholds[preset.rawValue] {
+            // With a fully matched syllable and four consonant anchors, each
+            // head must independently prefer the edit by the calibrated margin.
+            let margin = observed != nil && exactContext ? min(1.5, max(log(2.0), limit)) : 1.5
+            return min(lateRatio, firstRatio) >= margin && weight * lateRatio + (1 - weight) * firstRatio > limit
+        }
+        return lateRatio >= 1.5 && firstRatio >= 1.5 && lateRatio + firstRatio >= 5
+    }
+
     /// Full calibrated scoring of a take (or a local live vowel window when `liveVowel != nil`).
     static func scoreTake(
         units: [Int],
@@ -785,7 +851,7 @@ enum QuranLabScorer {
 
         // 2. Calibrated Madd duration checks
         if timingRules.madd, let annotations, let spans, let minShort = checker.minShortVowels {
-            var shortLens = (0..<path.count).compactMap { i in
+            let shortLens = (0..<path.count).compactMap { i in
                 Phoneme.isShortVowel(path[i]) ? (spans[i].to - spans[i].from) : nil
             }.sorted()
             if shortLens.count >= minShort {
@@ -962,6 +1028,7 @@ enum ContinuousStreamAligner {
         track: ContinuousTrack,
         sounds: [HeardSound],
         allowFreeStart: Bool = true,
+        allowVerseSearch: Bool = true,
         minConfidence: Double = 0.4,
         pauseMs: Int = 0,
         minTrackIndex: Int = 0
@@ -1020,7 +1087,7 @@ enum ContinuousStreamAligner {
                 if up > best { best = up; dir = 2; st = startObsRow[prevOff + j] }
                 if left > best { best = left; dir = 3; st = startObsRow[rowOff + j - 1] }
                 // When allowFreeStart is true, allow starting cleanly at track index 0 (or any verse start!) from any obs row
-                if allowFreeStart && (j == 1 || expected[j - 1].isVerseStart) {
+                if allowFreeStart && (j == 1 || (allowVerseSearch && expected[j - 1].isVerseStart)) {
                     let fresh = (obsId == expected[j - 1].id) ? MATCH : MISMATCH
                     // Slight penalty (-1) for skipping earlier verses so verse 1 wins whenever it matches
                     let penalized = (j == 1) ? fresh : (fresh - 1)
@@ -1214,6 +1281,63 @@ final class PronunciationFrameWindow {
         }
     }
 
+    /// Identify a short vowel between the aligned consonants. Require both
+    /// acoustic heads to agree on the sound and its time in that small window.
+    func shortVowel(fromMs: Int, toMs: Int) -> (id: Int, fromMs: Int, toMs: Int)? {
+        guard toMs - fromMs >= 40, toMs - fromMs <= 280,
+              let heads = range(fromMs: fromMs, toMs: toMs, padding: 0) else { return nil }
+
+        func peak(_ head: QuranLabHead) -> (id: Int, frame: Int)? {
+            let vowels = (31...33).map { id in
+                (0..<head.frames).reduce((id: id, frame: 0, value: -.infinity as Double)) { best, frame in
+                    let value = head.emission(frame: frame, unit: id)
+                    return value > best.value ? (id, frame, value) : best
+                }
+            }.sorted { $0.value > $1.value }
+            let chosen = vowels[0]
+            guard chosen.value >= -2.0, chosen.value - vowels[1].value >= 1.5 else { return nil }
+            let competitor = (2...36).filter { $0 != chosen.id }
+                .map { head.emission(frame: chosen.frame, unit: $0) }.max() ?? -.infinity
+            return chosen.value > competitor + 0.45 ? (chosen.id, chosen.frame) : nil
+        }
+
+        guard let final = peak(heads.final), let early = peak(heads.early), final.id == early.id,
+              abs(final.frame - early.frame) <= 2 else { return nil }
+        let start = (fromMs / 40 + min(final.frame, early.frame)) * 40
+        return (final.id, start, (fromMs / 40 + max(final.frame, early.frame) + 1) * 40)
+    }
+
+    /// A short, anchored consonant can occupy a single frame on each head.
+    /// Use agreement between the heads to corroborate a decoder substitution.
+    func consonant(expected: Int, observed: Int, fromMs: Int, toMs: Int) -> Int? {
+        guard Phoneme.isConsonant(expected), Phoneme.isConsonant(observed), expected != observed,
+              toMs - fromMs >= 40, toMs - fromMs <= 300,
+              let heads = range(fromMs: fromMs, toMs: toMs, padding: 0) else { return nil }
+
+        func winner(_ head: QuranLabHead) -> (id: Int, frame: Int)? {
+            func peak(_ id: Int) -> (frame: Int, score: Double) {
+                (0..<head.frames).reduce((0, -.infinity)) { best, frame in
+                    let score = head.emission(frame: frame, unit: id)
+                    return score > best.score ? (frame, score) : best
+                }
+            }
+            let reference = peak(expected)
+            let alternative = peak(observed)
+            let (id, best, other) = reference.score > alternative.score
+                ? (expected, reference, alternative)
+                : (observed, alternative, reference)
+            guard best.score >= -1.8, best.score - other.score >= 1.15 else { return nil }
+            let competingConsonant = (2...29).contains {
+                $0 != id && head.emission(frame: best.frame, unit: $0) > best.score
+            }
+            return competingConsonant ? nil : (id, best.frame)
+        }
+
+        guard let early = winner(heads.early), let final = winner(heads.final),
+              early.id == final.id, abs(early.frame - final.frame) <= 2 else { return nil }
+        return final.id
+    }
+
     func range(fromMs: Int, toMs: Int, padding: Int = 4) -> (final: QuranLabHead, early: QuranLabHead)? {
         let first = max(0, Int(floor(Double(fromMs) / 40.0)) - padding)
         let last = min(tail, Int(ceil(Double(toMs) / 40.0)) + padding)
@@ -1222,7 +1346,8 @@ final class PronunciationFrameWindow {
         var fVals = [Float](repeating: 0, count: frames * 38)
         var eVals = [Float](repeating: 0, count: frames * 38)
         var covered = [UInt8](repeating: 0, count: frames)
-        for p in packets.values {
+        for key in packets.keys.sorted() {
+            guard let p = packets[key] else { continue }
             let from = max(first, p.first)
             let to = min(last, p.first + p.final.frames)
             if from >= to { continue }
@@ -1349,6 +1474,142 @@ enum LivePronunciationDetectors {
         return 0
     }
 
+    /// Locate a single gap before considering multiple missing words or a
+    /// pronunciation error. Same evidence as the web coach's liveWordOmission.
+    static func liveWordOmission(reference: PronunciationReference, stable: [HeardSound],
+                                 allowClippedJoin: Bool = true) -> (word: Int, incomplete: Bool)? {
+        guard !reference.vowelsOnly, reference.wordCount > 1 else { return nil }
+        let ref = reference.phonemes, pos = reference.positions
+        let heard = stable.filter { Phoneme.isConsonant($0.id) }
+        guard heard.count >= 3, let first = (0..<min(heard.count, ref.count)).first(where: {
+            heard[$0].id != ref[$0]
+        }) else { return nil }
+
+        func matches(_ start: Int, _ join: Int, _ count: Int) -> Bool {
+            guard start >= 0, join >= 0, start + count <= ref.count, join + count <= heard.count else { return false }
+            return (0..<count).allSatisfy {
+                heard[join + $0].id == ref[start + $0] && (heard[join + $0].confidence ?? 0) >= 0.90
+            }
+        }
+        func distinct(_ start: Int, _ end: Int, _ count: Int, _ minimum: Int) -> Bool {
+            guard end + count <= ref.count else { return false }
+            return (0..<count).filter { ref[start + $0] != ref[end + $0] }.count >= minimum
+        }
+        let starts = pos.indices.filter { $0 == 0 || pos[$0] != pos[$0-1] }
+        let spans = zip(starts, starts.dropFirst()).filter { pos[$0.1] == pos[$0.0] + 1 }
+        var exact: Int?
+        for (start, end) in spans where start <= first && start != 1 {
+            let count = min(max(5, first - start + 3), heard.count - start, ref.count - end)
+            guard end - start >= (start == 0 ? 3 : 2), count >= (start == 0 ? 5 : 3),
+                  start + count > first, distinct(start, end, count, start == 0 ? 3 : 2),
+                  matches(0, 0, start) else { continue }
+            let weakOnset = start >= 2 && count >= 5 && heard[start].id == ref[end]
+                && (heard[start].confidence ?? 0) >= 0.85 && matches(end+1, start+1, count-1)
+            guard matches(end, start, count) || weakOnset else { continue }
+            if exact != nil { return nil }
+            exact = pos[start]
+        }
+        if let exact { return (exact, false) }
+
+        if allowClippedJoin, first >= 3, let (start,end) = spans.first(where: { $0.0 == first-1 }),
+           end >= start+2, ref[end] == 2, matches(0, 0, first), matches(end+1, first, 2) {
+            return (pos[start], true)
+        }
+
+        // The decoder can lose one sound on either side of a join. Require
+        // a longer continuation, and never guess between competing gaps.
+        var shifted: (word: Int, incomplete: Bool)?
+        for (start, end) in spans where start >= 2 && end > first && end >= start+2 && start+3 <= heard.count {
+            let word = pos[start]
+            for join in [start, start-1] where join >= 2 {
+                let prefix = heard.prefix(join)
+                guard prefix.filter({ ($0.confidence ?? 0) >= 0.90 }).count >= max(2, start-1) else { continue }
+                let dropped = join < start
+                let lost = dropped ? min(first, join) : start
+                if dropped && first < join, let left = prefix.last,
+                   let vowel = stable.first(where: { $0.firstMs > left.firstMs }),
+                   Phoneme.isVowel(vowel.id), (vowel.confidence ?? 0) >= 0.90,
+                   vowel.firstMs - left.lastMs <= 240, reference.vowelsAfter[start-1] != 0,
+                   !Phoneme.sameSound(reference.vowelsAfter[start-1], vowel.id) { continue }
+                let differences = prefix.indices.filter { heard[$0].id != ref[$0 < lost ? $0 : $0+1] }
+                if !differences.isEmpty {
+                    guard !dropped, start >= 6, differences.count == 1, differences[0] < start-3 else { continue }
+                    if !matches(end, join, 6) {
+                        guard end-start >= 3, end+6 < pos.count, pos[end+1] == word+1, pos[end+6] > word+1,
+                              distinct(start, end+1, 6, 4), matches(end+1, join, 6) else { continue }
+                        if let shifted, shifted.word != word { return nil }
+                        shifted = (word, false)
+                        continue
+                    }
+                }
+                let doubled = !dropped && end-start >= 3 && heard[join].id == ref[end]
+                    && (heard[join].confidence ?? 0) >= 0.90 && heard[join+1].firstMs - heard[join].lastMs <= 180
+                    && matches(end, join+1, 5)
+                if distinct(start, end, 4, 2) && (matches(end, join, 4) || doubled) {
+                    if let shifted, shifted.word != word { return nil }
+                    shifted = (word, false)
+                }
+                guard !dropped, end+5 < pos.count, pos[end+1] == word+1, pos[end+5] > word+1 else { continue }
+                let partial = heard[join].id == ref[start] && (heard[join].confidence ?? 0) >= 0.90
+                let at = partial ? join+1 : join
+                guard end-start >= (partial ? 3 : 2), distinct(at, end+1, 5, 3) else { continue }
+                let changedOnset = !partial && heard[at].id != ref[end] && matches(end+1, at+1, 5)
+                let clipped = partial && matches(end+1, at, 1) && matches(end+3, at+2, 3)
+                if changedOnset || matches(end+1, at, 5) || clipped {
+                    if let shifted, shifted.word != word { return nil }
+                    if shifted == nil { shifted = (word, partial) }
+                }
+            }
+        }
+        return shifted
+    }
+
+    /// Prefer a unique, anchored omission over a hypothesis of multiple
+    /// missing words. Keep the older detector for hesitation and short words.
+    static func wordOmission(reference: PronunciationReference, stable: [HeardSound],
+                             afterRepair: Bool = false) -> (word: Int, incomplete: Bool)? {
+        // A single substituted letter cannot on its own establish a word
+        // skip, even if a later word accidentally has the same onset.
+        let ref = reference.phonemes
+        let consonants = stable.filter { Phoneme.isConsonant($0.id) }
+        let common = 0..<min(consonants.count, ref.count)
+        guard let first = common.first(where: { ref[$0] != consonants[$0].id }),
+              ((first+1)..<common.upperBound).contains(where: { ref[$0] != consonants[$0].id }) else { return nil }
+        // If removing one consonant makes the entire prefix exact, it can
+        // only be a word omission when that sound forms a word on its own.
+        // Include identical neighbouring consonants at a joined boundary.
+        if consonants.count < ref.count,
+           (first..<consonants.count).allSatisfy({ consonants[$0].id == ref[$0+1] }) {
+            let pos = reference.positions
+            var start = first
+            while start > 0 && ref[start-1] == ref[first] { start -= 1 }
+            guard (start...first).contains(where: { i in
+                (i == 0 || pos[i-1] != pos[i]) && pos[i] != pos[i+1]
+            }) else { return nil }
+        }
+        if let gap = liveWordOmission(reference: reference, stable: stable) { return gap }
+        // On the first breath after a repair the decoder can merge the
+        // onset with the corrected word. Match across the next two words,
+        // never accepting an isolated substituted letter as an omission.
+        if afterRepair, !reference.vowelsOnly, let second = reference.positions.firstIndex(of: 2),
+           second >= 3, second + 5 < ref.count, reference.positions[second+1] == 2,
+           reference.positions[second+5] >= 3 {
+            let onset = consonants.prefix(6)
+            let suffix = Array(ref[(second+1)...(second+5)])
+            func matches(_ offset: Int) -> Bool {
+                guard onset.count >= offset + 5,
+                      suffix.indices.filter({ suffix[$0] != ref[$0 + offset] }).count >= 3 else { return false }
+                return suffix.indices.allSatisfy {
+                    onset[$0 + offset].id == suffix[$0] && (onset[$0 + offset].confidence ?? 0) >= 0.9
+                }
+            }
+            let lost = matches(0)
+            let changed = onset.count >= 6 && !ref.prefix(second).contains(onset[0].id) && matches(1)
+            if lost != changed { return (1, false) }
+        }
+        return strictMultiWordOmission(reference: reference, stable: stable)
+    }
+
     /// Strict omission detector for Maître Coranique (1-consonant words, multi-word skips, hesitation-then-skip).
     static func strictMultiWordOmission(
         reference: PronunciationReference,
@@ -1394,9 +1655,14 @@ enum LivePronunciationDetectors {
             return Array(phonemes[s..<e])
         }
         func isAmbiguousDuplicate(_ w: Int) -> Bool {
-            guard w < wordCount else { return false }
-            let cur = wordCons(w), nxt = wordCons(w + 1)
-            return !cur.isEmpty && cur == nxt
+            let cur = wordCons(w)
+            return !cur.isEmpty && (cur == wordCons(w+1) || cur == wordCons(w-1))
+        }
+        // A clipped preceding word shifts the real beginning of the word
+        // to the left. Do not report its suffix as an abandoned attempt.
+        func alreadySpoken(_ skipped: [Int], before join: Int) -> Bool {
+            guard skipped.count >= 2, join >= skipped.count else { return false }
+            return anchorMatchesAt(skipped, at: join - skipped.count)
         }
 
         guard let mismatch = (0..<min(heard.count, phonemes.count)).first(where: { heard[$0].id != phonemes[$0] }) else {
@@ -1422,13 +1688,19 @@ enum LivePronunciationDetectors {
                 if startW - bestMatches > allowedDiffs { continue }
             }
             let skippedCons = wordCons(w)
+            if startW + skippedCons.count <= mismatch { continue }
             for targetW in (w + 1)...wordCount {
                 let targetStart = wordStart[targetW]
                 if targetStart < 0 { continue }
                 let rem = phonemes.count - targetStart
-                // Require a solid 3-consonant right anchor whenever available (prevents false skips on mispronounced words!)
-                let anchorLen = min(rem, 3)
-                if anchorLen < 2 || (rem >= 3 && anchorLen < 3) { continue }
+                // A short word can share the next word's onset. Extend the
+                // anchor until at least two consonants disambiguate the gap.
+                var anchorLen = min(rem, targetW > w+1 ? 5 : 3)
+                if anchorLen < 2 { continue }
+                while anchorLen < min(rem, 6) &&
+                        (0..<anchorLen).filter({ phonemes[startW+$0] != phonemes[targetStart+$0] }).count < 2 {
+                    anchorLen += 1
+                }
                 let baseGap = startW + bestShift
                 let hasExtraWasl = (baseGap >= 0 && baseGap < heard.count && heard[baseGap].id == 2 && phonemes[startW] != 2)
                 let skippedSpan = targetStart - startW
@@ -1449,8 +1721,15 @@ enum LivePronunciationDetectors {
                 for gapAt in gapCandidates {
                     if gapAt < 0 || gapAt + anchorLen > heard.count { continue }
                     let isHes = gapAt > baseGap && !(hasExtraWasl && gapAt == baseGap + 1)
-                    if !isHes && gapAt > mismatch + 1 && bestShift == 0 && !hasExtraWasl { continue }
+                    if !isHes && gapAt > mismatch + 1 && bestShift == 0 && !hasExtraWasl {
+                        // A prior isolated decoder mismatch is not a permanent
+                        // veto if both sides of this new gap are intact.
+                        guard gapAt == startW, startW >= 3, mismatch < startW - 2,
+                              anchorMatchesAt(Array(phonemes[(startW - 3)..<startW]), at: gapAt - 3),
+                              rem >= 4, anchorMatchesAt(Array(phonemes[targetStart..<(targetStart+4)]), at: gapAt) else { continue }
+                    }
                     if isHes {
+                        if alreadySpoken(skippedCons, before: gapAt) { continue }
                         let safeBase = max(0, min(baseGap, gapAt))
                         let betweenSounds = Array(heard[safeBase..<gapAt])
                         let betweenIds = betweenSounds.map(\.id)
@@ -1480,7 +1759,7 @@ enum LivePronunciationDetectors {
             let startW = wordStart[w]
             if startW < 0 || isAmbiguousDuplicate(w) { continue }
             let skippedCons = wordCons(w)
-            if skippedCons.isEmpty { continue }
+            if skippedCons.isEmpty || startW + skippedCons.count <= mismatch { continue }
             let prevCons = w > 1 ? wordCons(w - 1) : []
             for targetW in (w + 1)...wordCount {
                 let targetStart = wordStart[targetW]
@@ -1496,7 +1775,13 @@ enum LivePronunciationDetectors {
                 if skippedCons.count >= 2 && lcsLength(anchor, skippedCons) >= anchorLen { continue }
                 guard heard.count >= anchorLen else { continue }
 
-                for pos in 0...(heard.count - anchorLen) {
+                // A pause many words later can repeat the same consonants.
+                // Limit recovery to the expected junction, allowing one
+                // extra onset and one hesitation, or one missing phoneme.
+                let earliest = max(0, startW - 1)
+                let latest = min(heard.count - anchorLen, startW + 2)
+                guard earliest <= latest else { continue }
+                for pos in earliest...latest {
                     if !anchorMatchesAt(anchor, at: pos) { continue }
                     var prevEnd = 0
                     if w > 1 {
@@ -1521,7 +1806,7 @@ enum LivePronunciationDetectors {
                                 }
                             }
                         }
-                        if foundPrev < 0 { continue }
+                        if foundPrev < 0 || abs(foundPrev - startW) > 1 { continue }
                         prevEnd = foundPrev
                     } else if pos == 0 {
                         continue
@@ -1548,6 +1833,7 @@ enum LivePronunciationDetectors {
                     let isOmitted = (between.isEmpty && matchedSkipped == 0)
                         || (between.count == 1 && skippedCons.count >= 3 && matchedSkipped <= 1)
                     if isOmitted {
+                        if alreadySpoken(skippedCons, before: pos) { continue }
                         return (w, !between.isEmpty)
                     }
                 }
@@ -1562,11 +1848,14 @@ enum LivePronunciationDetectors {
         current: PronunciationReference,
         next: PronunciationReference,
         sounds: [HeardSound],
-        nextStartsWithWasl: Bool
+        nextStartsWithWasl: Bool,
+        afterRepeat: Bool = false,
+        repeatsAtVerseStart: Bool = false,
+        minimumOpeningSounds: Int? = nil
     ) -> Bool {
         guard !current.vowelsOnly, !next.vowelsOnly, next.phonemes.count >= 4,
               let lastWordIdx = current.positions.firstIndex(of: current.wordCount),
-              lastWordIdx >= 2 else { return false }
+              lastWordIdx >= 2 || (afterRepeat && lastWordIdx == 0 && next.phonemes.count >= 5) else { return false }
 
         let heard = sounds.filter { Phoneme.isConsonant($0.id) }
         let baseOpening = Array(next.phonemes.prefix(5))
@@ -1578,20 +1867,67 @@ enum LivePronunciationDetectors {
                 openings.insert([2] + baseOpening, at: 0)
             }
         }
+        // The decoder can merge the onset if the corrected word is also
+        // the first word of the following verse. Require four clear anchors.
+        if afterRepeat && repeatsAtVerseStart, let second = next.positions.firstIndex(of: 2), second > 1 {
+            for offset in 1..<second {
+                let suffix = Array(next.phonemes.dropFirst(offset).prefix(4))
+                if suffix.count == 4 { openings.append(suffix) }
+            }
+        }
         let prefix = Array(current.phonemes[0..<lastWordIdx])
         let ending = Array(current.phonemes[lastWordIdx...])
-        guard heard.count >= prefix.count else { return false }
-        for i in 0..<prefix.count {
-            if heard[i].id != prefix[i] || (heard[i].confidence ?? 0) < 0.9 { return false }
+        guard !ending.isEmpty else { return false }
+        // A joined verse can lose its initial hamza. Preserve the final
+        // anchors, and allow a single earlier dropout in a long prefix.
+        let prefixCount: Int
+        if heard.count >= prefix.count && prefix.indices.allSatisfy({ heard[$0].id == prefix[$0] }) {
+            prefixCount = prefix.count
+        } else if prefix.count >= 4, heard.count >= prefix.count-1,
+                  let missing = prefix.indices.first(where: { $0 >= heard.count || heard[$0].id != prefix[$0] }),
+                  (missing == 0 && prefix[0] == 2 || prefix.count >= 7 && missing < prefix.count-3),
+                  (missing..<(prefix.count-1)).allSatisfy({ heard[$0].id == prefix[$0+1] }) {
+            prefixCount = prefix.count - 1
+        } else { return false }
+        // A held consonant before the next breath can have a lower score
+        // even though the entire preceding sequence was decoded correctly.
+        // Keep three strong anchors, require the exact uncut prefix and five
+        // further anchors across two words before reporting an omission.
+        let softEdge = prefixCount > 0 && (heard[prefixCount - 1].confidence ?? 0) < 0.90
+        if softEdge {
+            guard prefixCount == prefix.count, prefixCount >= 4,
+                  (heard[prefixCount - 1].confidence ?? 0) >= 0.80,
+                  heard.prefix(prefixCount - 1).suffix(3).allSatisfy({ ($0.confidence ?? 0) >= 0.95 }) else { return false }
+        } else if !heard.prefix(prefixCount).suffix(3).allSatisfy({ ($0.confidence ?? 0) >= 0.90 }) {
+            return false
+        }
+        // A weak hamzat al-wasl can appear in the settled stream even when
+        // the connection would also be decoded without it. Do not count
+        // that uncertain onset as evidence. Verify five subsequent sounds.
+        let weakWasl = nextStartsWithWasl && heard.indices.contains(prefixCount)
+            && heard[prefixCount].id == 2 && (heard[prefixCount].confidence ?? 0) < 0.9
+        if weakWasl {
+            let body = next.phonemes.dropFirst(baseOpening.first == 2 ? 1 : 0)
+            guard body.count >= 5 else { return false }
+            openings = [[2] + body.prefix(5)]
         }
         for start in openings {
             let intact = ending + start
-            if ending.count >= start.count { continue }
-            let diffs = (0..<start.count).filter { start[$0] != intact[$0] }.count
+            // A long last word is eligible when the following verse's
+            // opening spans two words and is distinct from the intact ending.
+            if ending.count >= start.count && (start.count < 5 || !next.positions.indices.contains(4) || next.positions[4] < 2) { continue }
+            let evidenceStart = weakWasl ? 1 : 0
+            if softEdge && (start.count - evidenceStart < 5 || !next.positions.indices.contains(4) || next.positions[4] < 2) { continue }
+            let diffs = (evidenceStart..<start.count).filter { start[$0] != intact[$0] }.count
             if diffs < 2 { continue }
-            guard heard.count >= lastWordIdx + start.count else { continue }
-            let matched = (0..<start.count).allSatisfy { i in
-                heard[lastWordIdx + i].id == start[i] && (heard[lastWordIdx + i].confidence ?? 0) >= 0.9
+            let available = min(start.count, heard.count - prefixCount)
+            if available < (minimumOpeningSounds ?? start.count) { continue }
+            // A tentative opening only holds the cursor. A confirmed
+            // omission still requires the complete distinct sequence.
+            if minimumOpeningSounds != nil && !(0..<available).contains(where: { start[$0] != intact[$0] }) { continue }
+            guard available > evidenceStart else { continue }
+            let matched = (evidenceStart..<available).allSatisfy { i in
+                heard[prefixCount + i].id == start[i] && (heard[prefixCount + i].confidence ?? 0) >= 0.9
             }
             if matched { return true }
         }
@@ -1599,7 +1935,8 @@ enum LivePronunciationDetectors {
     }
 
     /// Banded prefix alignment for live substitution & internal vowel window checks.
-    static func alignPrefix(sites: [PronunciationSite], sounds: [HeardSound]) -> [Int]? {
+    static func alignPrefix(sites: [PronunciationSite], sounds: [HeardSound], allowClippedOnset: Bool = false) -> [Int]? {
+        guard !sites.isEmpty, !sounds.isEmpty else { return nil }
         let band = 12
         let width = 2 * band + 1
         let unreachable = 10000
@@ -1632,7 +1969,8 @@ enum LivePronunciationDetectors {
                 cost = prev[col]
             }
         }
-        guard end >= 1, cost <= Int(floor(Double(sounds.count) * 0.3)) else { return nil }
+        let allowed = max(allowClippedOnset ? 1 : 0, Int(floor(Double(sounds.count) * 0.3)))
+        guard end >= 1, cost <= allowed else { return nil }
         var matched = [Int](repeating: -1, count: sounds.count)
         var i = sounds.count
         var j = end
@@ -1646,11 +1984,141 @@ enum LivePronunciationDetectors {
         return matched
     }
 
+    // At microphone startup the first frames of a joined article can be
+    // clipped. Require agreement between the measured vowel and the
+    // decoded syllable before interrupting the reciter on that onset.
+    static func disputedOpeningVowel(_ issue: BrainFinding, sites: [PronunciationSite],
+                                    sounds: [HeardSound]) -> Bool {
+        guard issue.unit == 1, issue.check == "vowel_sub" || issue.check == "vowel_del",
+              sites.count >= 3, sites[0].id == 2, Phoneme.isShortVowel(sites[1].id),
+              Phoneme.isConsonant(sites[2].id), sites[2].word == sites[0].word else { return false }
+        let start = Array(sounds.lazy.filter { Phoneme.isVoiced($0.id) }.prefix(3))
+        guard start.count >= 2, start[0].id == 2, start[0].firstMs <= 400 else { return false }
+        let right = Phoneme.isShortVowel(start[1].id) ? 2 : 1
+        guard start.indices.contains(right), start[right].id == sites[2].id,
+              start[right].firstMs - start[0].lastMs <= 480 else { return false }
+        if issue.check == "vowel_del" { return right == 2 && (start[1].confidence ?? 0) >= 0.9 }
+        return right != 2 || start[1].id != issue.heard || (start[1].confidence ?? 0) < 0.84
+    }
+
+    /// Find a local observation window for the specific short vowel that
+    /// scoring flagged. At a clipped onset we need two matching consonants
+    /// from this same word, so the previous word cannot supply its vowel.
+    static func vowelEvidenceWindow(sites: [PronunciationSite], sounds: [HeardSound], unit: Int) -> (from: Int, to: Int)? {
+        guard let targetIndex = sites.firstIndex(where: { $0.unit == unit }), targetIndex > 0 else { return nil }
+        let target = sites[targetIndex]
+        guard Phoneme.isShortVowel(target.id) else { return nil }
+        let reference = sites.enumerated().filter { Phoneme.isConsonant($0.element.id) }
+        let voiced = sounds.filter { Phoneme.isConsonant($0.id) }
+        let mayHaveClippedOnset = sites[targetIndex - 1].id == 2 && sites[targetIndex - 1].word == target.word
+            && (targetIndex == 1 || sites[targetIndex - 2].word < target.word)
+        guard voiced.count >= 2,
+              let match = alignPrefix(sites: reference.map(\.element), sounds: voiced, allowClippedOnset: mayHaveClippedOnset),
+              let afterIndex = reference.firstIndex(where: { $0.offset == targetIndex + 1 }),
+              let right = match.firstIndex(of: afterIndex),
+              voiced[right].id == reference[afterIndex].element.id, (voiced[right].confidence ?? 0) >= 0.88 else { return nil }
+        let end = voiced[right].firstMs + 24
+        if let beforeIndex = reference.firstIndex(where: { $0.offset == targetIndex - 1 }),
+           right > 0, match[right - 1] == beforeIndex,
+           voiced[right - 1].id == reference[beforeIndex].element.id, (voiced[right - 1].confidence ?? 0) >= 0.88 {
+            let preceding = voiced[right - 1]
+            let from = max(0, voiced[right].firstMs - 200, preceding.lastMs - 24)
+            return end - from >= 40 ? (from, end) : nil
+        }
+
+        // If the hamza was clipped, only search immediately before the
+        // following consonant and after the last sound of the previous word.
+        guard mayHaveClippedOnset, reference[afterIndex].element.word == target.word,
+              right + 1 < match.count, afterIndex + 1 < reference.count, match[right + 1] == afterIndex + 1,
+              reference[afterIndex + 1].element.word == target.word,
+              voiced[right + 1].id == reference[afterIndex + 1].element.id, (voiced[right + 1].confidence ?? 0) >= 0.88 else { return nil }
+        let prior = right > 0 ? voiced[right - 1].lastMs : 0
+        let from = max(0, voiced[right].firstMs - 180, prior + (right > 0 ? 120 : 0))
+        guard end - from >= 40 else { return nil }
+        return (from, end)
+    }
+
     struct VowelWindowCandidate {
         let target: PronunciationSite
         let startMs: Int
         let endMs: Int
         let units: [Int]
+    }
+
+    struct LetterWindowCandidate {
+        let target: PronunciationSite
+        let observed: HeardSound?
+        let exactContext: Bool
+        let startMs: Int
+        let endMs: Int
+        let units: [Int]
+        let index: Int
+        let fromMs: Int
+        let toMs: Int
+    }
+
+    static func liveLetterWindows(sites: [PronunciationSite], stable: [HeardSound],
+                                  alreadyChecked: Set<Int>) -> [LetterWindowCandidate] {
+        let reference = sites.enumerated().filter { Phoneme.isConsonant($0.element.id) }
+        let observed = stable.filter { Phoneme.isConsonant($0.id) }
+        guard observed.count >= 4,
+              let alignment = alignPrefix(sites: reference.map(\.element), sounds: observed) else { return [] }
+
+        func matches(_ i: Int, _ j: Int) -> Bool {
+            observed.indices.contains(i) && reference.indices.contains(j) && alignment[i] == j
+                && observed[i].id == reference[j].element.id && (observed[i].confidence ?? 0) >= 0.80
+        }
+        func candidate(at j: Int, left i: Int, right k: Int, picked: HeardSound?) -> LetterWindowCandidate? {
+            guard reference.indices.contains(j), matches(i, j-1), matches(k, j+1),
+                  matches(i-1, j-2) || matches(k+1, j+2),
+                  observed[k].firstMs - observed[i].lastMs <= 650 else { return nil }
+
+            let target = reference[j].element
+            guard !alreadyChecked.contains(target.unit) else { return nil }
+            if let picked {
+                // Confidence selects candidates, not verdicts. For a weaker
+                // token, insist on both extra anchors and two acoustic heads.
+                guard target.id != picked.id, let confidence = picked.confidence,
+                      confidence >= 0.84 || (confidence >= 0.60 && matches(i-1, j-2)
+                        && matches(k+1, j+2) && target.id != 2 && picked.id != 2) else { return nil }
+            } else {
+                // A merged repeated consonant is not proof of an omitted letter.
+                guard target.word == reference[j-1].element.word,
+                      target.id != observed[i].id, target.id != observed[k].id else { return nil }
+            }
+            let left = reference[j-1].offset
+            let right = reference[j+1].offset
+            // i already denotes the left anchor. Including the preceding
+            // consonant puts a foreign symbol in both CTC paths and can
+            // index before the first sound of a freshly resumed stream.
+            let fromMs = max(0, observed[i].firstMs - 45)
+            let toMs = observed[k].lastMs + 55
+            let exactContext: Bool
+            if let picked, target.id != 2, picked.id != 2, matches(i-1, j-2), matches(k+1, j+2) {
+                let syllable = stable.filter { $0.firstMs >= observed[i].firstMs && $0.firstMs <= observed[k].firstMs && Phoneme.isVoiced($0.id) }
+                let focus = reference[j].offset - left
+                exactContext = syllable.count == right - left + 1 && syllable.indices.allSatisfy { n in
+                    if n == focus { return syllable[n].id == picked.id }
+                    return syllable[n].id == sites[left + n].id && (syllable[n].confidence ?? 0) >= 0.70
+                }
+            } else { exactContext = false }
+            return LetterWindowCandidate(target: target, observed: picked, exactContext: exactContext, startMs: fromMs, endMs: toMs,
+                                         units: sites[left...right].map(\.id), index: reference[j].offset - left,
+                                         fromMs: picked?.firstMs ?? observed[i].lastMs,
+                                         toMs: picked?.lastMs ?? observed[k].firstMs)
+        }
+        var result: [LetterWindowCandidate] = []
+        for i in 1..<observed.count {
+            if i + 1 < observed.count,
+               let substitution = candidate(at: alignment[i], left: i-1, right: i+1, picked: observed[i]) {
+                result.append(substitution)
+            }
+            if alignment[i-1] >= 0, alignment[i] == alignment[i-1] + 2,
+               let omission = candidate(at: alignment[i] - 1, left: i-1, right: i, picked: nil) {
+                result.append(omission)
+            }
+        }
+        return result
     }
 
     static func liveVowelWindows(sites: [PronunciationSite], stable: [HeardSound], alreadyChecked: Set<Int>) -> [VowelWindowCandidate] {
@@ -1697,18 +2165,92 @@ enum LivePronunciationDetectors {
     }
 }
 
+// MARK: - Waqf
+
+struct WaqfEnding {
+    let vowel: PronunciationSite
+    let consonant: PronunciationSite
+    let lengthensFatha: Bool
+
+    static func hasReplacementAlif(_ text: String) -> Bool {
+        let lastLetter = text.unicodeScalars.last { $0.properties.generalCategory == .otherLetter }
+        // A taa marbuta stops on h, even when it carries fathatan.
+        return lastLetter?.value != 0x0629
+            && text.unicodeScalars.contains { $0.value == 0x064B || $0.value == 0x08F0 }
+    }
+
+    static func atWord(_ sites: [PronunciationSite], text: String, verseEnd: Bool) -> WaqfEnding? {
+        // ۖ ۗ ۘ ۚ ۛ mark a permitted stop, including continuation preferred.
+        // ۙ forbids a stop; ۜ is a brief breathless sakt, not a regular stop.
+        let stopMarks: Set<UInt32> = [0x06D6, 0x06D7, 0x06D8, 0x06DA, 0x06DB]
+        guard verseEnd || text.unicodeScalars.contains(where: { stopMarks.contains($0.value) }) else { return nil }
+        let end = sites.last?.id == 30 ? sites.dropLast() : sites[...]
+        guard end.count >= 2, let vowel = end.last, Phoneme.isShortVowel(vowel.id) else { return nil }
+        let consonant = end[end.index(end.endIndex, offsetBy: -2)]
+        guard Phoneme.isConsonant(consonant.id) else { return nil }
+        return WaqfEnding(vowel: vowel, consonant: consonant, lengthensFatha: vowel.id == 31 && hasReplacementAlif(text))
+    }
+
+    // At a marked pause the decoder sometimes emits a fleeting short
+    // vowel immediately after the final consonant. Only grant the stopping
+    // form to the long vowel immediately before that consonant.
+    func permitsStoppedMadd(_ longVowel: PronunciationSite, consonantSound: HeardSound,
+                            tail: HeardSound, nextMs: Int) -> Bool {
+        !lengthensFatha && longVowel.word == consonant.word && longVowel.unit + 1 == consonant.unit
+            && Phoneme.isLongVowel(longVowel.id) && consonantSound.id == consonant.id
+            && tail.id == vowel.id && (0...80).contains(tail.lastMs - tail.firstMs)
+            && (0...120).contains(tail.firstMs - consonantSound.lastMs)
+            && nextMs - tail.lastMs >= 240
+    }
+
+    // At the start of a new breath the decoder can emit a brief glottal
+    // onset. Require acoustic confirmation there, just as at verse start.
+    func isBriefRestart(_ finding: BrainFinding, sounds: [HeardSound]) -> Bool {
+        guard finding.check == "cons_sub", finding.heard == 2, finding.expected != 2,
+              finding.unit == vowel.unit + 1, finding.word == vowel.word + 1,
+              let from = finding.fromMs, let to = finding.toMs, (0...80).contains(to - from),
+              let left = sounds.last(where: { $0.firstMs < from && Phoneme.isVoiced($0.id) }),
+              left.id == vowel.id || left.id == consonant.id else { return false }
+        return from - left.lastMs >= 240
+    }
+
+    func permits(_ finding: BrainFinding, alignedTo sites: [PronunciationSite], sounds: [HeardSound],
+                 throughMs: Int) -> Bool {
+        guard finding.unit == vowel.unit, finding.expected == vowel.id,
+              (lengthensFatha && finding.check == "short_to_long" && finding.heard == 34)
+                || (!lengthensFatha && finding.check == "vowel_del") else { return false }
+        let voiced = sounds.filter { Phoneme.isVoiced($0.id) }
+        guard let aligned = LivePronunciationDetectors.alignPrefix(sites: sites, sounds: voiced),
+              let i = aligned.firstIndex(where: { sites.indices.contains($0) && sites[$0].unit == consonant.unit }),
+              voiced[i].id == consonant.id else { return false }
+
+        var end = i
+        if let following = voiced.dropFirst(i + 1).first, Phoneme.sameSound(vowel.id, following.id),
+           following.firstMs - voiced[i].lastMs <= 220 {
+            end += 1
+        } else if lengthensFatha {
+            return false
+        }
+        let nextStart = voiced.dropFirst(end + 1).first?.firstMs ?? throughMs
+        return nextStart - voiced[end].lastMs >= 160
+    }
+}
+
 // MARK: - Live Phonetic Error Watcher (createLivePronunciation)
 
 final class LivePronunciationWatcher {
     private let sites: [PronunciationSite]
     private let omitUnit: Int?
     private let acoustics: PronunciationAcoustics
+    private let frames: PronunciationFrameWindow?
     private var previousSettled = 0
 
-    init(sites: [PronunciationSite], omitUnit: Int? = nil, acoustics: PronunciationAcoustics) {
+    init(sites: [PronunciationSite], omitUnit: Int? = nil, acoustics: PronunciationAcoustics,
+         frames: PronunciationFrameWindow? = nil) {
         self.sites = sites
         self.omitUnit = omitUnit
         self.acoustics = acoustics
+        self.frames = frames
     }
 
     private func sameClass(_ a: Int, _ b: Int) -> Bool {
@@ -1720,11 +2262,36 @@ final class LivePronunciationWatcher {
         acoustics.update(chunk)
         let first = endOfVerse ? 0 : max(0, min(previousSettled, settled.count) - 5)
         previousSettled = settled.count
+        let refCons = sites.filter { Phoneme.isConsonant($0.id) }
+        let heardCons = settled.filter { Phoneme.isConsonant($0.id) }
+        let consonantAlignment = LivePronunciationDetectors.alignPrefix(sites: refCons, sounds: heardCons)
+        func agreesWithConsonantAlignment(_ expected: PronunciationSite, _ heard: HeardSound) -> Bool {
+            guard let consonantAlignment,
+                  let observed = heardCons.firstIndex(where: { $0.id == heard.id && $0.firstMs == heard.firstMs }),
+                  refCons.indices.contains(consonantAlignment[observed]) else { return false }
+            return refCons[consonantAlignment[observed]].unit == expected.unit
+        }
 
         func signal(_ expected: PronunciationSite, _ heard: HeardSound) -> BrainFinding? {
-            guard expected.word >= minimumWord, expected.unit != omitUnit,
-                  acoustics.supports(expected: expected.id, heard: heard) else { return nil }
+            guard expected.word >= minimumWord, expected.unit != omitUnit else { return nil }
             let isLetter = Phoneme.isConsonant(expected.id)
+            if isLetter && !agreesWithConsonantAlignment(expected, heard) { return nil }
+            let corroborated = isLetter ? frames?.consonant(
+                expected: expected.id, observed: heard.id,
+                fromMs: max(0, heard.firstMs - 25), toMs: max(heard.firstMs + 45, heard.lastMs + 25)
+            ) : nil
+            // A brief glottal onset can be emitted before the decoder has
+            // identified the first real consonant of the recitation.
+            if expected.unit == sites.first?.unit, heard.id == 2, expected.id != 2,
+               heard.lastMs - heard.firstMs <= 80, corroborated != heard.id { return nil }
+            // A stop or fricative can have just one 40 ms CTC peak. Two
+            // aligned heads can support it even when the early head alone
+            // cannot supply two votes. Never infer it from text confidence.
+            let compactLetter = isLetter && corroborated == heard.id
+                && heard.lastMs - heard.firstMs <= 40 && (heard.confidence ?? 0) >= 0.92
+                && expected.id != 2 && heard.id != 2
+            guard corroborated != expected.id,
+                  compactLetter || acoustics.supports(expected: expected.id, heard: heard) else { return nil }
             return BrainFinding(
                 kind: isLetter ? .letter : .haraka,
                 check: isLetter ? "cons_sub" : "vowel_sub",
@@ -1836,8 +2403,6 @@ final class LivePronunciationWatcher {
         }
 
         // 4. Whole-word / multi-consonant substitution anchored on both sides
-        let refCons = sites.filter { Phoneme.isConsonant($0.id) }
-        let heardCons = settled.filter { Phoneme.isConsonant($0.id) }
         if refCons.count >= 4 && heardCons.count >= 4 {
             var seenWords = Set<Int>()
             let wordsInRef = refCons.compactMap { s -> Int? in
@@ -1854,11 +2419,17 @@ final class LivePronunciationWatcher {
                 let leftMin = max(0, wStart - 5)
                 let leftMax = min(heardCons.count - 2, wStart)
                 if leftMin <= leftMax {
-                    for at in leftMin...leftMax {
-                        if heardCons[at].id == leftAnchor[0].id && (heardCons[at].confidence ?? 0) >= 0.76
-                            && heardCons[at + 1].id == leftAnchor[1].id && (heardCons[at + 1].confidence ?? 0) >= 0.76 {
-                            heardWordStart = at + 2
-                            break
+                    let expectedPosition = wStart - leftAnchor.count
+                    var distance = Int.max
+                    for at in leftMin...leftMax where heardCons[at].id == leftAnchor[0].id
+                        && (heardCons[at].confidence ?? 0) >= 0.76
+                        && heardCons[at + 1].id == leftAnchor[1].id && (heardCons[at + 1].confidence ?? 0) >= 0.76 {
+                        // The same anchor can occur earlier in the ayah.
+                        // Prefer the position that belongs to this word.
+                        let candidateDistance = abs(at - expectedPosition)
+                        if candidateDistance < distance {
+                            heardWordStart = at + leftAnchor.count
+                            distance = candidateDistance
                         }
                     }
                 }
@@ -1893,6 +2464,10 @@ final class LivePronunciationWatcher {
                     }
                 }
                 if matchedInOrder == wordCons.count { continue }
+                // A clipped onset shifts every consonant in a positional comparison.
+                // An intact suffix alone cannot establish a letter substitution.
+                if heardSlice.count < wordCons.count,
+                   heardSlice.map(\.id) == wordCons.suffix(heardSlice.count).map(\.id) { continue }
 
                 let limit = min(wordCons.count, heardSlice.count)
                 var confirmedDiff: (PronunciationSite, HeardSound)?
@@ -1914,11 +2489,12 @@ final class LivePronunciationWatcher {
                     }
                 }
                 let picked = confirmedDiff ?? (highConfDiffCount >= 2 ? highConfFirstDiff : nil)
-                if let picked, (wEnd != nil || diffCount >= 2 || wordCons.count <= 2) {
+                if let picked, agreesWithConsonantAlignment(picked.0, picked.1),
+                   (wEnd != nil || diffCount >= 2 || wordCons.count <= 2) {
                     return BrainFinding(
                         kind: .letter, check: "cons_sub", unit: picked.0.unit, word: picked.0.word,
                         experimental: false, expected: picked.0.id, heard: picked.1.id,
-                        fromMs: heardSlice.first?.firstMs, toMs: heardSlice.last?.lastMs
+                        fromMs: picked.1.firstMs, toMs: picked.1.lastMs
                     )
                 }
             }
@@ -1999,8 +2575,10 @@ final class TajwidTimingCoach {
     private let pace: TajwidPace
     private let timing = AcousticFrames(classes: 38)
     private let qalqalah = AcousticFrames(classes: 3)
+    private let gem = AcousticFrames(classes: 2)
     private var countedShort = Set<Int>()
     private var countedTwo = Set<Int>()
+    private var measuredReleases = Set<Int>()
     private var checkedWords = Set<Int>()
     private var pendingFound: [Int: (sites: [PronunciationSite], sounds: [HeardSound], before: HeardSound?, after: HeardSound?, stopped: Bool)] = [:]
     private var throughMs = 0
@@ -2018,9 +2596,18 @@ final class TajwidTimingCoach {
         self.pace = pace
     }
 
+    func beginVerse() {
+        checkedWords.removeAll()
+        countedShort.removeAll()
+        countedTwo.removeAll()
+        measuredReleases.removeAll()
+        pendingFound.removeAll()
+    }
+
     func update(_ chunk: PronunciationChunk) {
         timing.update(first: chunk.firstFrame * 2, head: chunk.timing)
         qalqalah.update(first: chunk.firstFrame * 2, head: chunk.qalqalah)
+        gem.update(first: chunk.firstFrame * 2, head: chunk.gem)
         throughMs = chunk.endMs > 0 ? chunk.endMs : timing.rows.count * Phoneme.timingMs
     }
 
@@ -2030,8 +2617,291 @@ final class TajwidTimingCoach {
 
     private func frameAt(_ ms: Int) -> Int { Int(round(Double(ms) / Double(Phoneme.timingMs))) }
 
-    func follow(sites: [PronunciationSite], sounds: [HeardSound], minWord: Int, annotations: QuranLabAnnotations?, final: Bool = false) -> BrainFinding? {
+    // Both the initial reading and the retry need the same measurement.
+    // A missing packet or a truncated ending is not a weak release.
+    #if DEBUG
+    private(set) var releaseTrace: String = ""
+    private(set) var maddTrace: String = ""
+    #endif
+    // The discrete decoder may skip a held vowel. A long gap alone can also
+    // be silence. Require a sustained, dominant vowel on the independent
+    // 20 ms timing head between two confidently recognised consonants.
+    func missingMadd(sites: [PronunciationSite], sounds: [HeardSound], unit: Int, retry: Bool = false) -> (index: Int, sound: HeardSound)? {
+        guard settings.madd, let i = sites.firstIndex(where: { $0.unit == unit }),
+              i > 0, i + 1 < sites.count, Phoneme.isLongVowel(sites[i].id),
+              Phoneme.isConsonant(sites[i-1].id), Phoneme.isConsonant(sites[i+1].id) else { return nil }
+        let voiced = sounds.indices.filter { Phoneme.isVoiced(sounds[$0].id) }
+        let clipped = retry && i >= 3 && sites[0].id == 2 && Phoneme.isShortVowel(sites[1].id)
+            && voiced.first.map({ sounds[$0].id }) == sites[1].id
+        let offset = clipped ? 1 : 0
+        let index = i - offset
+        guard voiced.count > index,
+              (0..<index).allSatisfy({ Phoneme.sameSound(sites[$0 + offset].id, sounds[voiced[$0]].id) }),
+              voiced[index] == voiced[index-1] + 1 else { return nil }
+        let left = sounds[voiced[index-1]], right = sounds[voiced[index]]
+        let from = frameAt(left.lastMs), to = frameAt(right.firstMs)
+        guard right.id == sites[i+1].id, (left.confidence ?? 0) >= 0.85, (right.confidence ?? 0) >= 0.85,
+              (8...125).contains(to - from), let head = timing.slice(first: from, last: to) else { return nil }
+        let id = sites[i].id
+        var first: Int?, last = 0, votes = 0, support = 0.0
+        var conflictingFrames = 0
+        for n in 0..<head.frames {
+            let conflicting = (31...36).contains { other in
+                !Phoneme.sameSound(id, other) && head.emission(frame: n, unit: other) > -0.5
+            }
+            conflictingFrames = conflicting ? conflictingFrames + 1 : 0
+            if conflictingFrames >= 3 { return nil }
+            let score = head.emission(frame: n, unit: id)
+            guard score > -0.69, (0..<head.classes).allSatisfy({ $0 == id || head.emission(frame: n, unit: $0) < score }) else { continue }
+            if first == nil { first = n }
+            last = n
+            votes += 1
+            support += exp(score)
+        }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["QC_VOICE_TRACE"] == "1" { maddTrace = "hold@\(unit)=\(votes)/\(head.frames)" }
+        #endif
+        guard let first, votes >= 6, votes * 2 >= head.frames, votes * 4 >= (last - first + 1) * 3 else { return nil }
+        return (voiced[index], HeardSound(id: id, firstMs: (from + first) * Phoneme.timingMs,
+            lastMs: (from + last + 1) * Phoneme.timingMs, confidence: min(1, support / Double(votes))))
+    }
+
+    // For an isolated, previously omitted word, a sparse transcript cannot
+    // validate a consonant. Decode the timing head without supplying the
+    // target path. Every sound must win independently, in the right order.
+    func completeRetry(sites: [PronunciationSite], sounds: [HeardSound]) -> Bool {
+        let voiced = sounds.filter { Phoneme.isVoiced($0.id) }
+        guard voiced.count >= 3, voiced.count < sites.count, sites.count - voiced.count <= 3,
+              let first = voiced.first, let last = voiced.last, last.id == sites.last?.id,
+              voiced.allSatisfy({ ($0.confidence ?? 0) >= 0.8 }),
+              sites.filter({ Phoneme.isConsonant($0.id) }).count >= 3 else { return false }
+        let from = max(0, frameAt(first.firstMs) - 12)
+        let end = min(timing.rows.count, frameAt(last.lastMs) + 6)
+        guard let head = timing.slice(first: from, last: end) else { return false }
+        var peaks: [(id: Int, start: Int, end: Int)] = []
+        for n in 0..<head.frames {
+            guard let winner = (0..<head.classes).max(by: { head.emission(frame: n, unit: $0) < head.emission(frame: n, unit: $1) }),
+                  Phoneme.isVoiced(winner), head.emission(frame: n, unit: winner) > -0.5 else { continue }
+            if let prev = peaks.last, winner == prev.id, n - prev.end <= 2 {
+                peaks[peaks.count - 1].end = n
+            } else {
+                peaks.append((winner, n, n))
+            }
+        }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["QC_VOICE_TRACE"] == "1" {
+            maddTrace = "take=" + peaks.prefix(28).map { "\($0.id)x\($0.end - $0.start + 1)" }.joined(separator: ",")
+        }
+        #endif
+        guard peaks.map(\.id) == sites.map(\.id) else { return false }
+        var pos = 0
+        for (i, peak) in peaks.enumerated() {
+            if i > 0 && peak.start - peaks[i - 1].end > 5 { return false }
+            if pos < voiced.count, voiced[pos].id == peak.id,
+               (peak.start - 5 ... peak.end + 5).contains(frameAt(voiced[pos].firstMs) - from) {
+                pos += 1
+            } else if peak.end - peak.start + 1 < (Phoneme.isLongVowel(peak.id) ? 5 : 2) {
+                return false
+            }
+        }
+        return pos == voiced.count
+    }
+
+    func confirmsShortVowel(_ id: Int, fromMs: Int, toMs: Int) -> Bool {
+        guard Phoneme.isShortVowel(id), (40...280).contains(toMs - fromMs),
+              let head = timing.slice(first: frameAt(fromMs), last: frameAt(toMs)) else { return false }
+        var consecutive = 0
+        for n in 0..<head.frames {
+            consecutive = head.emission(frame: n, unit: id) > -0.5 ? consecutive + 1 : 0
+            if consecutive >= 2 { return true }
+        }
+        return false
+    }
+
+    private func shortSample(_ site: PronunciationSite, _ sound: HeardSound, stoppedTail: Bool) -> Bool {
+        Phoneme.isShortVowel(site.id) && site.id == sound.id && !stoppedTail
+    }
+
+    // Use identical calibration for a continuous reading and a prompted retry.
+    // The two-count reference only contains unambiguous natural lengths.
+    private func assessMadd(kind: MaddClass, counts: [Int], elapsed: Int, short: [Int], unit: Int,
+                            learn: Bool) -> (heard: Int, valid: Bool, experimental: Bool)? {
+        guard let minimum = checker.minShortVowels, short.count >= minimum else { return nil }
+        let med = TajwidPace.median(short)
+        guard med > 0 else { return nil }
+        let ratio = Double(elapsed) / med
+        guard var result = checker.checkMadd(kind: kind, counts: counts, ratio: ratio) else { return nil }
+        let reference = Array(pace.twoCountVowels.suffix(4))
+        let typical = TajwidPace.median(reference)
+        if kind == .fixed2, counts == [2] {
+            let stricter = sensitiveMadd.checkMadd(kind: kind, counts: counts, ratio: ratio)
+            if result.valid, let stricter, !stricter.valid, elapsed >= 36,
+               typical > 0 ? Double(elapsed) >= 3 * typical : ratio >= 5 {
+                result = stricter
+            } else if !result.valid, result.heard == 4, ratio < 4, elapsed < 36, reference.count >= 2,
+                      Double(elapsed) < typical * 1.5, (reference.min() ?? 0) * 3 >= (reference.max() ?? 0) * 2 {
+                // A few very short decoded vowels can shift the 2/4 boundary.
+                // Compare with the local pulse only when it is itself stable.
+                result = (2, true, result.experimental)
+            } else if learn, result.valid, stricter?.valid == true, countedTwo.insert(unit).inserted {
+                pace.rememberTwoCount(elapsed)
+            }
+        }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["QC_VOICE_TRACE"] == "1" {
+            maddTrace = "madd@\(unit)=\(elapsed)/\(med)/\(typical)/\(result.heard)"
+        }
+        #endif
+        return result
+    }
+
+    private func releaseVerdict(at edge: Int) -> (valid: Bool, experimental: Bool)? {
+        var readings = [Double]()
+        for offset in [0, 2, 4] {
+            let first = edge + offset
+            guard let p = qalqalah.burst(from: first, to: first + 12), (0...1).contains(p) else { return nil }
+            readings.append(p)
+        }
+        // The middle window is the model's calibrated release position.
+        // One neighbouring frame alone may be the following consonant.
+        // Flag only when the centre and at least one neighbour are weak.
+        let score = max(readings[1], min(readings[0], readings[2]))
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["QC_VOICE_TRACE"] == "1",
+           let params = checker.params?.qalqalah {
+            let threshold = params.presetTau[checker.preset.rawValue] ?? params.tau ?? -1
+            releaseTrace = "release@\(edge * 20)=" + (readings + [threshold]).map { String(format: "%.3f", $0) }.joined(separator: "/")
+        }
+        #endif
+        return checker.checkQalqalah(probability: score)
+    }
+
+    /// Reassess the original site against frames from this microphone take only.
+    func verifyRepeat(sites: [PronunciationSite], sounds: [HeardSound], after: HeardSound?,
+                      target: BrainFindingSnapshot, annotations: QuranLabAnnotations?,
+                      final: Bool, ending: WaqfEnding? = nil,
+                      confirmsBoundary: ((Int, HeardSound) -> Bool)? = nil) -> (verified: Bool, issue: BrainFinding?) {
+        var local = sites
+        var spoken = sounds
+        if let first = sites.first, first.id != 2, spoken.first?.id == 2, spoken.dropFirst().first?.id == 31 {
+            spoken.removeFirst(2)
+        } else if sites.first?.id != 31 && sites.first?.id != 2 && spoken.first?.id == 31 {
+            spoken.removeFirst()
+        } else if sites.first?.id == 2 && spoken.first?.id == sites.dropFirst().first?.id {
+            local.removeFirst()
+        }
+        if target.kind == .qalqalah, local.count >= 8,
+           local.prefix(4).allSatisfy({ $0.unit != target.unit }),
+           Phoneme.isConsonant(local[0].id), Phoneme.isShortVowel(local[1].id),
+           Phoneme.isConsonant(local[2].id), spoken.first?.id == local[2].id,
+           spoken.count == local.count - 2 || spoken.count == local.count - 1 {
+            local.removeFirst(2)
+        }
+        if target.kind == .qalqalah,
+           let focus = local.firstIndex(where: { $0.unit == target.unit }),
+           focus + 1 < local.count, focus + 2 < spoken.count,
+           spoken[focus].id == local[focus].id, spoken[focus + 2].id == local[focus + 1].id,
+           Phoneme.isQalqalahRelease(spoken[focus + 1], before: spoken[focus + 2], after: spoken[focus]) {
+            spoken.remove(at: focus + 1)
+        }
+        let stopped = after.map { $0.firstMs - (spoken.last?.lastMs ?? 0) >= 150 } ?? (final || throughMs - (spoken.last?.lastMs ?? 0) >= 150)
+        let replacement = ending?.lengthensFatha == true && ending?.vowel.unit == sites.last?.unit
+        if stopped, replacement, spoken.last?.id == 34, let tail = local.last, local.count == spoken.count {
+            local[local.count - 1] = PronunciationSite(id: 34, word: tail.word, unit: tail.unit)
+        }
+        if stopped, local.count == spoken.count + 1, let last = local.last, Phoneme.isShortVowel(last.id) { local.removeLast() }
+        // A missing token far from the release (often the initial kasra)
+        // must not move the time window onto a neighbouring sound. The
+        // independent vowel audit runs first. Require the exact consonants,
+        // one unambiguous gap and the complete syllable around the release.
+        if target.kind == .qalqalah, stopped, local.count == spoken.count + 1,
+           let focus = local.firstIndex(where: { $0.unit == target.unit }),
+           focus >= 3, focus + 2 < local.count,
+           local.filter({ Phoneme.isConsonant($0.id) }).count >= 4 {
+            let gaps = local.indices.filter { gap in
+                guard gap > 0, gap + 1 < local.count, abs(gap - focus) > 2,
+                      Phoneme.isShortVowel(local[gap].id),
+                      Phoneme.isConsonant(local[gap - 1].id), Phoneme.isConsonant(local[gap + 1].id),
+                      spoken[gap].firstMs - spoken[gap - 1].lastMs <= 220 else { return false }
+                return spoken.indices.allSatisfy { n in
+                    Phoneme.sameSound(local[n < gap ? n : n + 1].id, spoken[n].id)
+                        && (spoken[n].confidence ?? 0) >= 0.8
+                }
+            }
+            if gaps.count == 1 {
+                let center = focus - (gaps[0] < focus ? 1 : 0)
+                local = Array(local[(focus - 2)...(focus + 2)])
+                spoken = Array(spoken[(center - 2)...(center + 2)])
+            }
+        }
+        var confirmedBoundary = false
+        guard !spoken.isEmpty, local.count == spoken.count, let i = local.firstIndex(where: { $0.unit == target.unit }),
+              local.indices.allSatisfy({ n in
+                  let expected = local[n].id
+                  let decoded = spoken[n]
+                  guard (decoded.confidence ?? 0) >= 0.65 else { return false }
+                  if target.kind == .qalqalah, n != i, Phoneme.sameSound(expected, decoded.id) { return true }
+                  if sameSound(expected, decoded.id) { return true }
+                  guard target.kind == .qalqalah, !confirmedBoundary, n != i,
+                        n == 0 || n == local.count - 1,
+                        confirmsBoundary?(expected, decoded) == true else { return false }
+                  confirmedBoundary = true
+                  return true
+              }),
+              let onset = spoken.first, let tail = spoken.last else { return (false,nil) }
+        let first = max(0, frameAt(onset.firstMs) - 2)
+        let end = min(timing.rows.count, frameAt(tail.lastMs) + 4, after.map { frameAt($0.firstMs) + 1 } ?? timing.rows.count)
+        guard let head = timing.slice(first: first, last: end),
+              let spans = QuranLabScorer.alignTiming(head: head, path: local.map(\.id), words: local.map(\.word)) else { return (false,nil) }
+        let span = spans[i]
+        let site = local[i]
+        func issue(_ heard: Int? = nil, _ counts: [Int]? = nil) -> BrainFinding {
+            BrainFinding(kind: target.kind, check: target.check, unit: site.unit, word: site.word, experimental: false,
+                         expected: site.id, heard: heard, counts: counts, fromMs: spoken[i].firstMs, toMs: spoken[i].lastMs)
+        }
+        switch target.check {
+        case "madd":
+            let note = annotations?.lengthening.first { $0.unit == site.unit }
+            let markedStop = i == local.count - 3 && ending?.permitsStoppedMadd(site, consonantSound: spoken[i+1],
+                tail: tail, nextMs: after?.firstMs ?? throughMs) == true
+            let atStop = stopped && !replacement && (markedStop || (i == local.count - 2 && Phoneme.isConsonant(local[i+1].id)))
+            let free = atStop && (note == nil || note?.kind == .fixed2)
+            let counts = free ? [2,4,6] : (note?.scoring ?? target.counts ?? [])
+            var short = pace.shortVowels
+            for (j, other) in local.enumerated() where shortSample(other, spoken[j], stoppedTail: stopped && j == local.count - 1) {
+                short.append(spans[j].to - spans[j].from)
+            }
+            let kind = free ? MaddClass.free : (note?.kind ?? .free)
+            guard let check = assessMadd(kind: kind, counts: counts, elapsed: span.to - span.from,
+                short: short, unit: site.unit, learn: false) else { return (false,nil) }
+            return check.valid ? (true,nil) : (false,issue(check.heard,counts))
+        case "qalqalah":
+            let nextId = i+1 < local.count ? local[i+1].id : after?.id
+            // A linked reading can legitimately remove a stop-only release.
+            if let nextId, Phoneme.isVowel(nextId), i+1 < local.count { return (true,nil) }
+            guard let check = releaseVerdict(at: first + span.to) else { return (false,nil) }
+            if check.valid { return (true,nil) }
+            return (false,issue())
+        case "gemination":
+            guard let config = checker.params?.gemination, QuranLabCalibration.allows(status: config.status, optIn: false),
+                  let threshold = config.presetTau[checker.preset.rawValue] ?? config.tau, (0...1).contains(threshold),
+                  let held = gem.slice(first: first+span.from, last: first+span.to) else { return (false,nil) }
+            let probability = (0..<held.frames).reduce(0.0) { $0 + held.emission(frame: $1, unit: 1) } / Double(held.frames)
+            guard (0...1).contains(probability) else { return (false,nil) }
+            return probability >= threshold ? (true,nil) : (false,issue())
+        default: return (false,nil)
+        }
+    }
+
+    func follow(sites: [PronunciationSite], sounds rawSounds: [HeardSound], minWord: Int, annotations: QuranLabAnnotations?,
+                stopEndings: [Int: WaqfEnding] = [:], final: Bool = false) -> BrainFinding? {
         guard settings.madd || settings.qalqalah else { return nil }
+        let sounds = rawSounds.filter { Phoneme.isVoiced($0.id) }
+        let aligned = LivePronunciationDetectors.alignPrefix(sites: sites, sounds: sounds) ?? []
+        var heardIndices: [Int: Int] = [:]
+        for (heardIndex, siteIndex) in aligned.enumerated() where siteIndex >= 0 {
+            heardIndices[siteIndex] = heardIndex
+        }
         var words: [[PronunciationSite]] = []
         for s in sites {
             if let last = words.last, last[0].word == s.word {
@@ -2049,40 +2919,67 @@ final class TajwidTimingCoach {
             let nextWord = wordIndex + 1 < words.count ? words[wordIndex + 1] : nil
             let earlier = canonical > 0 ? sites[canonical - 1] : nil
 
-            var hits: [(sounds: [HeardSound], before: HeardSound?, after: HeardSound?, stopped: Bool)] = []
-            let startMin = max(0, canonical - 2)
-            let startMax = min(sounds.count - 1, canonical + 2)
-            if startMin <= startMax {
+            // The decoder can lose the opening of a word after a correction.
+            // A well-anchored suffix can still locate an internal qalqalah.
+            let clippedPrefix = word.indices.dropFirst().first { Phoneme.isConsonant(word[$0].id) }
+            let qalqalahSuffix = clippedPrefix.flatMap { prefix -> Int? in
+                guard settings.qalqalah, prefix <= 2, word.count - prefix >= 6,
+                      word.indices.dropFirst(prefix + 1).contains(where: {
+                          $0 + 1 < word.count && Phoneme.qalqalahUnits.contains(word[$0].id)
+                              && Phoneme.isConsonant(word[$0+1].id)
+                      }) else { return nil }
+                return prefix
+            }
+            for prefix in [0] + (qalqalahSuffix.map { [$0] } ?? []) {
+                let local = Array(word.dropFirst(prefix))
+                let alignedStart = heardIndices[canonical + prefix]
+                if prefix > 0 && alignedStart == nil { continue }
+                let estimate = alignedStart ?? canonical
+                let startMin = max(0, estimate - 2)
+                let startMax = min(sounds.count - 1, estimate + 2)
+                guard startMin <= startMax else { continue }
+                var hits: [(sounds: [HeardSound], before: HeardSound?, after: HeardSound?, stopped: Bool)] = []
                 for start in startMin...startMax {
-                    let prevSound = start > 0 ? sounds[start - 1] : nil
-                    let lengths = (Phoneme.isShortVowel(word.last!.id) && word.count > 1) ? [word.count, word.count - 1] : [word.count]
+                    let before = start > 0 ? sounds[start - 1] : nil
+                    // Recover only inside a fully anchored word. This copy is
+                    // local to duration scoring, never fed to the word tracker.
+                    var window = Array(sounds[start..<min(sounds.count, start + local.count + 1)])
+                    if prefix == 0, start == estimate, settings.madd,
+                       let gap = local.indices.first(where: { $0 < window.count && !Phoneme.sameSound(local[$0].id, window[$0].id) }),
+                       Phoneme.isLongVowel(local[gap].id),
+                       annotations?.lengthening.contains(where: { $0.unit == local[gap].unit }) == true,
+                       let measured = missingMadd(sites: local, sounds: window, unit: local[gap].unit) {
+                        window.insert(measured.sound, at: measured.index)
+                    }
+                    let lengths = Phoneme.isShortVowel(local.last!.id) && local.count > 1 ? [local.count, local.count - 1] : [local.count]
                     for len in lengths {
-                        guard start + len <= sounds.count else { continue }
-                        let heard = Array(sounds[start..<(start + len)])
-                        let after = (start + len < sounds.count) ? sounds[start + len] : nil
-                        guard let tail = heard.last else { continue }
-                        let ok = (0..<len).allSatisfy { i in
-                            sameSound(word[i].id, heard[i].id) && (heard[i].confidence ?? 0) >= 0.8
-                        }
-                        if !ok { continue }
+                        guard len <= window.count else { continue }
+                        let heard = Array(window.prefix(len))
+                        let after = len < window.count ? window[len] : nil
+                        let tail = heard[len - 1]
+                        guard (0..<len).allSatisfy({
+                            Phoneme.sameSound(local[$0].id, heard[$0].id) && (heard[$0].confidence ?? 0) >= 0.8
+                        }) else { continue }
                         let gap = (after?.firstMs ?? throughMs) - tail.lastMs
                         let stopped = gap >= 150 || (after == nil && final)
-                        if len < word.count && !stopped { continue }
-                        if start != canonical {
-                            let nextOk = after != nil && nextWord != nil && sameSound(nextWord![0].id, after!.id)
-                            let prevOk = prevSound != nil && earlier != nil && sameSound(earlier!.id, prevSound!.id)
+                        if len < local.count && !stopped { continue }
+                        if start != canonical && start != alignedStart {
+                            let nextOk = after.flatMap { sound in
+                                nextWord?.first.map { sameSound($0.id, sound.id) }
+                            } ?? false
+                            let prevOk = before.flatMap { sound in earlier.map { sameSound($0.id, sound.id) } } ?? false
                             if !nextOk && !prevOk { continue }
                         }
                         if after == nil && gap < 150 && !final { continue }
-                        hits.append((heard, prevSound, after, stopped))
+                        hits.append((heard, before, after, stopped))
                         break
                     }
                 }
+                if hits.count == 1, let hit = hits.first {
+                    pendingFound[number] = (Array(local.prefix(hit.sounds.count)), hit.sounds, hit.before, hit.after, hit.stopped)
+                    break
+                }
             }
-            guard hits.count == 1 else { continue }
-            let hit = hits[0]
-            let localSites = Array(word.prefix(hit.sounds.count))
-            pendingFound[number] = (localSites, hit.sounds, hit.before, hit.after, hit.stopped)
         }
 
         // Prune stale entries > 4.5s old or before minWord
@@ -2101,13 +2998,16 @@ final class TajwidTimingCoach {
             let endF = frameAt(item.sounds.last!.lastMs)
             let firstF = max(0, max(startF - 2, item.before.map { min(startF, frameAt($0.lastMs) + 1) } ?? 0))
             let lastF = min(timing.rows.count, min(endF + 4, item.after.map { max(endF + 1, frameAt($0.firstMs)) } ?? timing.rows.count))
+            var path = item.sites.map(\.id)
+            if item.stopped, let tail = item.sites.last, stopEndings[tail.unit]?.lengthensFatha == true,
+               item.sounds.last?.id == 34 { path[path.count - 1] = 34 }
             guard let localHead = timing.slice(first: firstF, last: lastF),
-                  let spans = QuranLabScorer.alignTiming(head: localHead, path: item.sites.map(\.id), words: item.sites.map(\.word)) else {
+                  let spans = QuranLabScorer.alignTiming(head: localHead, path: path, words: item.sites.map(\.word)) else {
                 continue
             }
             for (i, sp) in spans.enumerated() {
                 let s = item.sites[i]
-                if Phoneme.isShortVowel(s.id) && !countedShort.contains(s.unit) {
+                if shortSample(s, item.sounds[i], stoppedTail: item.stopped && i == spans.count - 1) && !countedShort.contains(s.unit) {
                     countedShort.insert(s.unit)
                     pace.rememberShort(sp.to - sp.from)
                 }
@@ -2122,8 +3022,6 @@ final class TajwidTimingCoach {
             let firstF = entry.firstF
             let spans = entry.spans
 
-            let shortMed = (checker.minShortVowels != nil && pace.shortVowels.count >= checker.minShortVowels!)
-                ? TajwidPace.median(pace.shortVowels) : 0.0
             var pending = false
             var anyChecked = false
 
@@ -2135,54 +3033,54 @@ final class TajwidTimingCoach {
 
                 if settings.madd && Phoneme.isLongVowel(s.id) {
                     let note = annotations?.lengthening.first(where: { $0.unit == s.unit })
-                    let atStop = hit.stopped && i == localSites.count - 2 && Phoneme.isConsonant(localSites[i + 1].id)
+                    var markedStop = false
+                    if i == localSites.count - 3, let ending = stopEndings[s.unit+2], !ending.lengthensFatha {
+                        // Do not grade a fixed madd during the interval between
+                        // obtaining the last vowel and confirming a possible stop.
+                        let tail = hit.sounds[i+2]
+                        if hit.after == nil && !final && throughMs - tail.lastMs < 240 {
+                            pending = true
+                            continue
+                        }
+                        markedStop = ending.permitsStoppedMadd(s, consonantSound: hit.sounds[i+1],
+                            tail: tail, nextMs: hit.after?.firstMs ?? throughMs)
+                    }
+                    let atStop = hit.stopped && stopEndings[s.unit+2]?.lengthensFatha != true && (markedStop ||
+                        (i == localSites.count - 2 && Phoneme.isConsonant(localSites[i + 1].id)))
                     if note != nil || atStop {
                         let freeStop = atStop && (note == nil || note?.kind == .fixed2)
                         let counts = freeStop ? [2, 4, 6] : (note?.scoring ?? [])
-                        if shortMed <= 0 {
+                        let kind: MaddClass = freeStop ? .free : (note?.kind ?? .free)
+                        guard let res = assessMadd(kind: kind, counts: counts, elapsed: sp.to - sp.from,
+                            short: pace.shortVowels, unit: s.unit, learn: true) else {
                             if checker.minShortVowels != nil && !counts.isEmpty { pending = true }
                             continue
                         }
-                        let kind: MaddClass = freeStop ? .free : (note?.kind ?? .free)
-                        let elapsed = sp.to - sp.from
-                        let ratio = Double(elapsed) / shortMed
-                        var res = checker.checkMadd(kind: kind, counts: counts, ratio: ratio)
-                        if res?.valid == true && kind == .fixed2 && counts == [2] {
-                            let sens = sensitiveMadd.checkMadd(kind: kind, counts: counts, ratio: ratio)
-                            let typical = TajwidPace.median(pace.twoCountVowels)
-                            if let sens, !sens.valid, typical > 0, elapsed >= 36, Double(elapsed) >= typical * 3.0 {
-                                res = (sens.heard, false, true)
-                            } else if typical == 0, let sens, !sens.valid, elapsed >= 36, !final {
-                                pending = true
-                            } else if sens?.valid == true && !countedTwo.contains(s.unit) {
-                                countedTwo.insert(s.unit)
-                                pace.rememberTwoCount(elapsed)
-                            }
-                        }
-                        if let res {
-                            anyChecked = true
-                            if !res.valid {
-                                return BrainFinding(
-                                    kind: .madd, check: "madd", unit: s.unit, word: s.word,
-                                    experimental: res.experimental, expected: s.id, heard: res.heard,
-                                    counts: counts, fromMs: fMs, toMs: tMs
-                                )
-                            }
+                        anyChecked = true
+                        if !res.valid {
+                            return BrainFinding(
+                                kind: .madd, check: "madd", unit: s.unit, word: s.word,
+                                experimental: res.experimental, expected: s.id, heard: res.heard,
+                                counts: counts, fromMs: fMs, toMs: tMs
+                            )
                         }
                     }
                 }
 
-                if settings.qalqalah && Phoneme.qalqalahUnits.contains(s.id) && !Phoneme.isVowel(followingId) {
-                    let ends = Set([sp.to - 2, sp.to, sp.to + 2])
-                    let meas = ends.compactMap { end -> Double? in
-                        let from = firstF + end + 2
-                        let to = final ? min(from + 12, qalqalah.rows.count) : from + 12
-                        return qalqalah.burst(from: from, to: to)
-                    }
-                    let complete = meas.count == ends.count
-                    let res = meas.max().flatMap { checker.checkQalqalah(probability: $0) }
-                    if !complete && res?.valid != true { pending = true }
-                    if let res, (res.valid || complete) {
+                // At a marked stop with replacement alif, the terminal
+                // consonant still has a vowel (e.g. ṭibāqā), so no qalqalah.
+                let hasVowelAtStop = hit.stopped && stopEndings[s.unit + 1]?.lengthensFatha == true
+                // A short final vowel can disappear from the decoder before
+                // the next packet. Never invent a stopped consonant from it.
+                let nextIndex = s.unit + 1 - (sites.first?.unit ?? 0)
+                let clippedVowel = i == localSites.count - 1 && sites.indices.contains(nextIndex)
+                    && sites[nextIndex].word == s.word && Phoneme.isVowel(sites[nextIndex].id)
+                let atPermittedStop = hit.stopped && stopEndings[s.unit + 1] != nil
+                if settings.qalqalah && Phoneme.qalqalahUnits.contains(s.id) && !Phoneme.isVowel(followingId)
+                    && (!clippedVowel || atPermittedStop)
+                    && !hasVowelAtStop && !measuredReleases.contains(s.unit) {
+                    if let res = releaseVerdict(at: firstF + sp.to) {
+                        measuredReleases.insert(s.unit)
                         anyChecked = true
                         if !res.valid {
                             return BrainFinding(
@@ -2190,6 +3088,8 @@ final class TajwidTimingCoach {
                                 experimental: res.experimental, expected: s.id, fromMs: fMs, toMs: tMs
                             )
                         }
+                    } else {
+                        pending = true
                     }
                 }
             }
@@ -2210,12 +3110,15 @@ struct WordForm {
     var needsPause: Bool = false
     var needsContinuation: Bool = false
     var prefix: Int = 0
+    var clippedOpening: Bool = false
 }
 
 struct WordPracticeSpec {
     let forms: [WordForm]
     let next: [[Int]]
     let isQalqalah: Bool
+    var requiresExactConsonants: Bool = false
+    var joinedArticleRetry: Bool = false
 }
 
 enum WordRepeatResult {
@@ -2226,8 +3129,55 @@ enum WordRepeatResult {
 }
 
 enum WordPracticeEngine {
+    /// For an isolated repeat the consonant peak may fall just outside
+    /// the decoder time stamp. Compare whole paths from this take when
+    /// every other sound agrees. Never override a contrary local peak.
+    static func confirmRepeatedEdit(
+        sites: [PronunciationSite], sounds: [HeardSound], unit: Int, observed: HeardSound,
+        frames: PronunciationFrameWindow, calibration: QuranLabCalibration?, context: String,
+        preset: QuranLabPreset
+    ) -> Bool {
+        guard let i = sites.firstIndex(where: { $0.unit == unit }) else { return false }
+        let expected = sites[i].id
+        if let peak = frames.consonant(expected: expected, observed: observed.id,
+            fromMs: max(0, observed.firstMs - 20), toMs: max(observed.firstMs + 45, observed.lastMs + 20)) {
+            return peak == observed.id
+        }
+        let take = sounds.filter { Phoneme.isVoiced($0.id) }
+        guard take.count == sites.count, take.count >= 3, take[i].id == observed.id,
+              take[i].firstMs == observed.firstMs, (observed.confidence ?? 0) >= 0.88,
+              take.indices.allSatisfy({ n in
+                  n == i || (take[n].id == sites[n].id && (take[n].confidence ?? 0) >= 0.8)
+              }), let first = take.first, let last = take.last,
+              let window = frames.range(fromMs: max(0, first.firstMs - 120), toMs: last.lastMs + 80, padding: 0)
+        else { return false }
+        return QuranLabScorer.supportsConsonantEdit(units: sites.map(\.id), at: i, observed: observed.id,
+            final: window.final, early: window.early, calibration: calibration, context: context, preset: preset)
+    }
+
+    /// Re-evaluate the consonant actually heard on an isolated retry. A
+    /// different letter needs a new explanation, even at the same position.
+    static func repeatedLetterError(
+        sites: [PronunciationSite], sounds: [HeardSound], previous: BrainFindingSnapshot,
+        corroborates: (Int, HeardSound) -> Bool
+    ) -> BrainFinding? {
+        guard previous.kind == .letter else { return nil }
+        let expected = sites.filter { Phoneme.isConsonant($0.id) }
+        let heard = sounds.filter { Phoneme.isConsonant($0.id) }
+        guard expected.count >= 2, heard.count == expected.count,
+              let i = expected.firstIndex(where: { $0.unit == previous.unit }),
+              expected[i].id == previous.expected, heard[i].id != expected[i].id,
+              (heard[i].confidence ?? 0) >= 0.84,
+              expected.indices.allSatisfy({ $0 == i || (heard[$0].id == expected[$0].id
+                  && (heard[$0].confidence ?? 0) >= 0.7) }),
+              corroborates(expected[i].id, heard[i]) else { return nil }
+        return BrainFinding(kind: .letter, check: "cons_sub", unit: expected[i].unit,
+            word: expected[i].word, experimental: false, expected: expected[i].id,
+            heard: heard[i].id, fromMs: heard[i].firstMs, toMs: heard[i].lastMs)
+    }
+
     static func startsWithJoinedArticle(units: [Int], text: String) -> Bool {
-        !units.isEmpty && units[0] != 2 && (text.hasPrefix("ٱل") || text.hasPrefix("ال"))
+        !units.isEmpty && units[0] != 2 && Phoneme.beginsWithArticle(text)
     }
 
     static func buildPractice(
@@ -2235,6 +3185,7 @@ enum WordPracticeEngine {
         finding: BrainFinding,
         wordText: String,
         nextWordText: String = "",
+        followingWord: [PronunciationSite] = [],
         precedingText: ((Int) -> String)? = nil
     ) -> WordPracticeSpec? {
         let wordSites = sites.filter { $0.word == finding.word }
@@ -2244,7 +3195,7 @@ enum WordPracticeEngine {
             focus = -1
         } else {
             focus = wordSites.firstIndex(where: {
-                $0.unit == finding.unit && ($0.id == finding.expected || (finding.expected == nil && (finding.check == "madd" || finding.check == "qalqalah")))
+                $0.unit == finding.unit && ($0.id == finding.expected || (finding.expected == nil && (finding.check == "madd" || finding.check == "qalqalah" || finding.check == "gemination" || finding.check == "vowel_ins")))
             }) ?? -1
             if focus < 0 { return nil }
         }
@@ -2260,7 +3211,7 @@ enum WordPracticeEngine {
                 forms.append(WordForm(units: [2, 31] + f.units, focus: focus < 0 ? -1 : focus + 2))
                 forms.append(WordForm(units: [31] + f.units, focus: focus < 0 ? -1 : focus + 1))
             }
-        } else if (wordText.hasPrefix("ٱل") || wordText.hasPrefix("ال")),
+        } else if Phoneme.beginsWithArticle(wordText),
                   units.count >= 2, units[0] == 2, Phoneme.isShortVowel(units[1]), focus != 0 {
             forms.append(WordForm(units: Array(units.dropFirst()), focus: focus < 0 ? -1 : focus - 1))
         }
@@ -2272,7 +3223,7 @@ enum WordPracticeEngine {
             }
             if f.focus < f.units.count - 1, let lastU = f.units.last, Phoneme.isShortVowel(lastU) {
                 forms.append(WordForm(units: Array(f.units.dropLast()), focus: f.focus, needsPause: true))
-                if lastU == 31 && (wordText.contains("ً") || wordText.hasSuffix("ا") || wordText.hasSuffix("ى")) {
+                if lastU == 31 && (WaqfEnding.hasReplacementAlif(wordText) || wordText.hasSuffix("ا") || wordText.hasSuffix("ى")) {
                     forms.append(WordForm(units: Array(f.units.dropLast()) + [34], focus: f.focus, needsPause: true))
                 }
             }
@@ -2306,10 +3257,114 @@ enum WordPracticeEngine {
             }
         }
 
+        if finding.kind == .qalqalah, focus >= 4, units.count >= 8,
+           Phoneme.isConsonant(units[0]), Phoneme.isShortVowel(units[1]), Phoneme.isConsonant(units[2]) {
+            forms.append(WordForm(units: Array(units.dropFirst(2)), focus: focus - 2, clippedOpening: true))
+        }
+        // verifyRepeat can already measure an internal madd when the
+        // decoder drops the initial glottal onset but retains its vowel.
+        // Let that exact stem reach the timing check. This form is never
+        // used to approve a missed word, a consonant or a vowel correction.
+        if finding.check == "madd", finding.kind == .madd, focus >= 3, focus + 1 < units.count,
+           units[0] == 2, Phoneme.isShortVowel(units[1]),
+           Phoneme.isConsonant(units[focus - 1]), Phoneme.isConsonant(units[focus + 1]) {
+            for form in forms where form.prefix == 0 && form.units.first == 2 && form.focus == focus {
+                forms.append(WordForm(units: Array(form.units.dropFirst()), focus: focus - 1,
+                    needsPause: form.needsPause, needsContinuation: form.needsContinuation, clippedOpening: true))
+            }
+        }
         let nextSites = sites.filter { $0.word == finding.word + 1 }.prefix(2).map(\.id)
-        let nextArr = Array(nextSites)
+        let nextArr = nextSites.isEmpty ? Array(followingWord.prefix(2).map(\.id)) : Array(nextSites)
         let nextStarts = startsWithJoinedArticle(units: nextArr, text: nextWordText) ? [nextArr, [2, 31] + nextArr] : [nextArr]
-        return WordPracticeSpec(forms: forms, next: nextStarts, isQalqalah: finding.kind == .qalqalah)
+        return WordPracticeSpec(forms: forms, next: nextStarts, isQalqalah: finding.kind == .qalqalah,
+                                requiresExactConsonants: finding.kind == .letter || finding.kind == .word,
+                                joinedArticleRetry: finding.kind == .word && startsWithJoinedArticle(units: units, text: wordText))
+    }
+
+    /// A newly measured internal vowel error on an otherwise clearly identified word.
+    /// Verify the audible vowel in a new take. A silent ending at a stop does
+    /// not count as a substitution, and a heard ending needs the word's stem.
+    static func changedVowel(sites: [PronunciationSite], sounds: [HeardSound], previous: BrainFindingSnapshot,
+                             corroborates: ((Int, HeardSound) -> Bool)? = nil,
+                             settledVowel: ((HeardSound) -> Bool)? = nil) -> BrainFinding? {
+        let spoken = sounds.filter { Phoneme.isVoiced($0.id) }
+        // In a prompted word the learner can correct the initial consonant but
+        // change its vowel. Both acoustic heads must support that new error
+        // before diagnosing it from the onset alone.
+        if sites.count >= 3, spoken.count >= 2, let corroborates,
+           previous.kind == .letter && previous.unit == sites[0].unit || previous.kind == .haraka && previous.unit == sites[1].unit,
+           Phoneme.isConsonant(sites[0].id), spoken[0].id == sites[0].id, (spoken[0].confidence ?? 0) >= 0.9,
+           Phoneme.isShortVowel(sites[1].id), Phoneme.isShortVowel(spoken[1].id), spoken[1].id != sites[1].id,
+           spoken[1].firstMs - spoken[0].lastMs <= 200, corroborates(sites[1].id, spoken[1]) {
+            return BrainFinding(kind: .haraka, check: "vowel_sub", unit: sites[1].unit, word: sites[1].word,
+                                experimental: false, expected: sites[1].id, heard: spoken[1].id,
+                                fromMs: spoken[1].firstMs, toMs: spoken[1].lastMs)
+        }
+        if previous.kind == .haraka, let target = sites.last, target.unit == previous.unit,
+           Phoneme.isShortVowel(target.id), sites.count >= 4,
+           Phoneme.isConsonant(sites[sites.count - 2].id) {
+            let at = sites.count - 1
+            for start in spoken.indices.prefix(3) {
+                // A word excerpt can include the preceding vowel. The
+                // consonants of the prompted word still have to line up.
+                guard start == 0 || (spoken[..<start].allSatisfy({ Phoneme.isVowel($0.id) }) &&
+                    spoken[start].firstMs - spoken[0].firstMs <= 300) else { continue }
+                for length in [at, at - 1] {
+                    let heardAt = start + length
+                    guard spoken.indices.contains(heardAt) else { continue }
+                    let clippedConsonant = length != at
+                    let last = spoken[heardAt]
+                    guard Phoneme.isShortVowel(last.id), target.id != last.id,
+                          (last.confidence ?? 0) >= 0.88 else { continue }
+                    if clippedConsonant {
+                        // Require a distinct vowel after an anchored stem
+                        // when the decoder clips the last consonant.
+                        guard at >= 5, sites[0..<length].filter({ Phoneme.isConsonant($0.id) }).count >= 3,
+                              last.firstMs - spoken[heardAt - 1].lastMs >= 55 else { continue }
+                    }
+                    let stemMatches = (0..<length).allSatisfy { i in
+                        let expected = sites[i].id
+                        let heard = spoken[start + i]
+                        let matches = expected == heard.id || (Phoneme.isVowel(expected) && Phoneme.isVowel(heard.id)
+                            && abs(expected - heard.id) == 3)
+                        return matches && (heard.confidence ?? 0) >= (clippedConsonant ? 0.86 : 0.72)
+                    }
+                    guard stemMatches, last.firstMs - spoken[heardAt - 1].lastMs <= (clippedConsonant ? 280 : 220) else { continue }
+                    // A settled decoder result is usable when the complete
+                    // word is aligned and no acoustic measurement contradicts it.
+                    let clearlyDecoded = !clippedConsonant && (last.confidence ?? 0) >= 0.90 && settledVowel?(last) == true
+                    if corroborates?(target.id, last) == true || clearlyDecoded {
+                        return BrainFinding(kind: .haraka, check: "vowel_sub", unit: target.unit, word: target.word,
+                            experimental: false, expected: target.id, heard: last.id,
+                            fromMs: last.firstMs, toMs: last.lastMs)
+                    }
+                }
+            }
+        }
+        let silentEnding = Array(sites.dropFirst(spoken.count)).map(\.id)
+        // A final kasratān or ḍammatān is absent when the word is repeated at a stop.
+        let validStop = silentEnding.count == 1 && Phoneme.isShortVowel(silentEnding[0])
+            || silentEnding == [32, 30] || silentEnding == [33, 30]
+        guard spoken.count >= 3, spoken.count <= sites.count, silentEnding.isEmpty || validStop else { return nil }
+        let mismatches = spoken.indices.filter { spoken[$0].id != sites[$0].id }
+        guard mismatches.count == 1, let i = mismatches.first, i > 0, i + 1 < spoken.count,
+              Phoneme.isShortVowel(sites[i].id), Phoneme.isVowel(spoken[i].id),
+              (spoken[i].confidence ?? 0) >= 0.88,
+              (spoken[i - 1].confidence ?? 0) >= 0.72, (spoken[i + 1].confidence ?? 0) >= 0.72,
+              spoken.allSatisfy({ ($0.confidence ?? 0) >= 0.55 }) else { return nil }
+        // Move the cue to a different position only after hearing the previously
+        // targeted letter or vowel in the correct position on this attempt.
+        if previous.kind != .word && previous.unit != sites[i].unit {
+            guard previous.kind == .letter || previous.kind == .haraka,
+                  let old = sites.firstIndex(where: { $0.unit == previous.unit }), old < spoken.count,
+                  (spoken[old].confidence ?? 0) >= 0.88 else { return nil }
+        }
+        let site = sites[i], observed = spoken[i]
+        let tooLong = observed.id == site.id + 3
+        if tooLong && Phoneme.isBriefVowel(expected: site.id, heard: observed, next: spoken[i+1]) { return nil }
+        if tooLong && observed.lastMs - observed.firstMs < 140 { return nil }
+        return BrainFinding(kind: tooLong ? .madd : .haraka, check: tooLong ? "short_to_long" : "vowel_sub", unit: site.unit,
+                            word: site.word, experimental: false, expected: site.id, heard: observed.id, fromMs: observed.firstMs, toMs: observed.lastMs)
     }
 
     static func matchRepeatedWord(
@@ -2317,7 +3372,9 @@ enum WordPracticeEngine {
         sounds: [HeardSound],
         wordBar: Int,
         final: Bool,
-        pauseMs: Int = 0
+        pauseMs: Int = 0,
+        confirmsOnset: ((Int, HeardSound) -> Bool)? = nil,
+        confirmsBoundary: ((Int, HeardSound) -> Bool)? = nil
     ) -> WordRepeatResult {
         let decoded = sounds.enumerated().compactMap { ($0.element.id != wordBar && $0.element.id != 0) ? (sound: $0.element, index: $0.offset) : nil }
         guard !decoded.isEmpty else { return final ? .unclear : .waiting }
@@ -2342,13 +3399,36 @@ enum WordPracticeEngine {
             return practice.forms.contains { $0.prefix == 0 && $0.units.first == start.sound.id }
         }()
         let baseHeard = detachedHamza ? Array(decoded.dropFirst()) : decoded
-        let effectivelyFinished = final || pauseMs >= 260
+        let effectivelyFinished = final || pauseMs >= 220
         let maxShift = min(3, max(0, baseHeard.count - 1))
+
+        // A joined article can lose its initial laam in the transcript.
+        // Require independent evidence *before* an intact, isolated stem.
+        if effectivelyFinished, practice.joinedArticleRetry, let onset = decoded.first, let last = decoded.last,
+           let canonical = practice.forms.first, canonical.units.first == 24,
+           canonical.units.dropFirst().filter({ Phoneme.isConsonant($0) }).count >= 3,
+           decoded.map({ $0.sound.id }) == Array(canonical.units.dropFirst()),
+           decoded.allSatisfy({ ($0.sound.confidence ?? 0) >= 0.85 }),
+           confirmsOnset?(24, onset.sound) == true {
+            return .matched(first: onset.index, consumed: last.index + 1)
+        }
 
         // Pass 1: Crisp form-by-form match (with sliding onset + instant validation on short pause!)
         for shift in 0...maxShift {
-            let heard = shift == 0 ? baseHeard : Array(baseHeard.dropFirst(shift))
+            let shifted = shift == 0 ? baseHeard : Array(baseHeard.dropFirst(shift))
             for form in practice.forms {
+                if form.clippedOpening {
+                    // This is a timing correction inside a well identified
+                    // word. Keep any actually decoded onset consonant as evidence.
+                    if shift > 1 || (shift == 1 && !Phoneme.isShortVowel(baseHeard[0].sound.id)) { continue }
+                }
+                var heard = shifted
+                let focus = form.focus
+                if practice.isQalqalah, focus >= 0, focus + 1 < form.units.count, focus + 2 < heard.count,
+                   heard[focus].sound.id == form.units[focus], heard[focus + 2].sound.id == form.units[focus + 1],
+                   Phoneme.isQalqalahRelease(heard[focus + 1].sound, before: heard[focus + 2].sound, after: heard[focus].sound) {
+                    heard.remove(at: focus + 1)
+                }
                 guard heard.count >= form.units.count else { continue }
                 let tail = Array(heard.dropFirst(form.units.count))
                 let following = !tail.isEmpty && practice.next.contains { pref in
@@ -2359,16 +3439,24 @@ enum WordPracticeEngine {
                     ? (tail[0].sound.firstMs - heard[form.units.count - 1].sound.lastMs >= 150)
                     : effectivelyFinished
                 if tail.isEmpty && !effectivelyFinished { continue }
-                if form.needsPause && !following && !stopped { continue }
+                if form.needsPause && !stopped { continue }
 
+                var confirmedBoundary = false
                 let allMatch = (0..<form.units.count).allSatisfy { n in
                     let s = heard[n].sound
                     let nxt = (n + 1 < heard.count) ? heard[n + 1].sound : nil
                     let isFocus = (form.focus >= 0 && n == form.focus)
-                    let m = sameSound(form.units[n], s.id, isFocus)
-                        || (practice.isQalqalah && !isFocus && Phoneme.isBriefVowel(expected: form.units[n], heard: s, next: nxt))
                     let minConf = isFocus ? 0.45 : 0.22
-                    return m && (s.confidence ?? 0) >= minConf
+                    guard (s.confidence ?? 0) >= minConf else { return false }
+                    if sameSound(form.units[n], s.id, isFocus)
+                        || (practice.isQalqalah && !isFocus && Phoneme.isBriefVowel(expected: form.units[n], heard: s, next: nxt)) {
+                        return true
+                    }
+                    guard practice.isQalqalah, !form.clippedOpening, !confirmedBoundary, !isFocus, form.prefix == 0, shift == 0,
+                          form.units.count >= 5, stopped || following, n == 0 || n == form.units.count - 1,
+                          confirmsBoundary?(form.units[n], s) == true else { return false }
+                    confirmedBoundary = true
+                    return true
                 }
                 if allMatch {
                     return .matched(first: heard[form.prefix].index, consumed: heard[form.units.count - 1].index + 1)
@@ -2380,9 +3468,26 @@ enum WordPracticeEngine {
         if effectivelyFinished || baseHeard.count >= 4 {
             let heardCons = baseHeard.filter { Phoneme.isConsonant($0.sound.id) && ($0.sound.confidence ?? 0) >= 0.32 }
 
-            for form in practice.forms where form.prefix == 0 {
+            for form in practice.forms where form.prefix == 0 && !form.clippedOpening {
                 let expectedCons = form.units.filter { Phoneme.isConsonant($0) }
                 guard !expectedCons.isEmpty else { continue }
+                if practice.requiresExactConsonants {
+                    // Accept the corrected consonant only in its aligned
+                    // position, and leave the next word in the live stream.
+                    let word = heardCons.prefix(expectedCons.count)
+                    guard word.map({ $0.sound.id }) == expectedCons, let last = word.last,
+                          let lastIndex = baseHeard.firstIndex(where: { $0.index == last.index }) else { continue }
+                    let remaining = baseHeard.dropFirst(lastIndex + 1)
+                    let end = remaining.prefix(while: { Phoneme.isVowel($0.sound.id) }).last ?? last
+                    let continuation = baseHeard.drop(while: { $0.index <= end.index })
+                    let continues = practice.next.contains { prefix in
+                        !prefix.isEmpty && Array(continuation.prefix(prefix.count).map({ $0.sound.id })) == prefix
+                    }
+                    if continues || (effectivelyFinished && continuation.isEmpty) {
+                        return .matched(first: baseHeard[0].index, consumed: end.index + 1)
+                    }
+                    continue
+                }
 
                 var cMatched = 0
                 var lastMatchedConsIdx = 0
@@ -2392,7 +3497,7 @@ enum WordPracticeEngine {
                         lastMatchedConsIdx = hIdx
                     }
                 }
-                let neededCons = expectedCons.count <= 2 ? expectedCons.count : max(2, expectedCons.count - 1)
+                let neededCons = expectedCons.count <= 3 ? expectedCons.count : expectedCons.count - 1
                 guard cMatched >= neededCons else { continue }
                 if heardCons.count > expectedCons.count + 5 { continue }
 
@@ -2437,6 +3542,49 @@ enum WordPracticeEngine {
 // MARK: - French Diagnostic Labels & Arabic Glyphs (pronunciationFeedback.ts)
 
 enum FrenchFindingDescriber {
+    // Short enough for the existing two-line correction card. The prompt
+    // describes the target articulation, never a guessed mouth position.
+    static func articulation(_ letter: String) -> String? {
+        switch letter {
+        case "ق": return "Appuie le fond de la langue contre le voile du palais."
+        case "ك": return "Place le dos de la langue un peu en avant du ق."
+        case "ف": return "Effleure la lèvre du bas avec les incisives du haut."
+        case "ب": return "Ferme les deux lèvres, puis ouvre-les brièvement."
+        case "م": return "Ferme les lèvres et laisse le son passer par le nez."
+        case "ط": return "Pose la pointe à la base des incisives du haut. Élève le dos de la langue."
+        case "ت", "د": return "Pose la pointe de la langue à la base des incisives du haut."
+        case "ث", "ذ": return "Approche la pointe de la langue du bord des incisives du haut."
+        case "ظ": return "Pointe de langue au bord des incisives du haut, dos relevé."
+        case "س", "ز": return "Rapproche la pointe des incisives du bas. Laisse filer l’air."
+        case "ص": return "Pointe près des incisives du bas, arrière de la langue relevé."
+        case "ض": return "Appuie le côté de la langue contre les molaires du haut."
+        case "ج": return "Presse le milieu de la langue contre le palais, puis relâche."
+        case "ش": return "Rapproche le milieu de la langue du palais et laisse passer l’air."
+        case "ي": return "Rapproche le milieu de la langue du palais."
+        case "ن": return "Pose la pointe sur la gencive du haut et laisse résonner le nez."
+        case "ر": return "Donne une brève touche de langue à la gencive du haut."
+        case "ل": return "Pose les bords de la pointe contre la gencive du haut."
+        case "و": return "Arrondis les lèvres en laissant une petite ouverture."
+        case "ح": return "Laisse passer un souffle au milieu de la gorge."
+        case "ع": return "Fais résonner la voix au milieu de la gorge, sans forcer."
+        case "خ": return "Fais passer l’air en haut de la gorge, près de la bouche."
+        case "غ": return "Fais vibrer la voix en haut de la gorge, près de la bouche."
+        case "ه": return "Laisse sortir un souffle doux du fond de la gorge."
+        case "ء", "أ", "إ": return "Marque une brève fermeture au fond de la gorge."
+        default: return nil
+        }
+    }
+
+    static func release(_ letter: String?) -> String {
+        switch letter {
+        case "ب": return "بْ · Ferme les lèvres puis relâche-les d’un coup, sans ajouter de voyelle."
+        case "ق": return "قْ · Relâche le fond de la langue du palais, sans ajouter de voyelle."
+        case "ج": return "جْ · Détache le milieu de la langue du palais, sans ajouter de voyelle."
+        case "د", "ط": return "\(letter ?? "")ْ · Détache la pointe de la langue d’un coup, sans ajouter de voyelle."
+        default: return "Fais entendre un bref rebond sans ajouter de voyelle."
+        }
+    }
+
     private static let vowelLabels: [String: (label: String, mark: String?)] = [
         "a": ("fatḥa (a)", "َ"),
         "i": ("kasra (i)", "ِ"),
@@ -2483,7 +3631,7 @@ enum FrenchFindingDescriber {
                 let signMap = ["aa": "َا", "ii": "ِي", "uu": "ُو"]
                 let cntStr = counts.map(String.init).joined(separator: " ou ")
                 out.targetLabel = "\(cntStr) temps"
-                out.observedLabel = "\(finding.heard ?? 2) temps estimés"
+                out.observedLabel = finding.heard.map { "\($0) temps estimés" } ?? "Durée non mesurée"
                 if let letter, let sign = signMap[expName] { out.targetGlyph = letter + sign }
             } else {
                 let expV = vowelLabels[expName]

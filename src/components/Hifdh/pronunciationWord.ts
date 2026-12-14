@@ -1,5 +1,5 @@
 import type { QuranLabFinding } from '../../lib/quranLabFeedback';
-import { isBriefVowel, type pronunciationSites, type HeardSound } from './pronunciationLive';
+import { isBriefVowel, type pronunciationSites, type HeardSound, type PronunciationSite } from './pronunciationLive';
 
 type WordForm = { units: number[]; focus: number; needsPause?: boolean; needsContinuation?: boolean; prefix?: number };
 type WordPractice = { forms: WordForm[]; next: number[][]; qalqalah?: boolean; otherWords?: number[][] };
@@ -27,6 +27,42 @@ function phoneDistance(expected: readonly number[], heard: readonly number[]) {
     return costs[expected.length];
 }
 
+// A single, well located change in an isolated repeat can justify a new cue.
+// Avoid inferring a vowel change from noise, joined words or a final pause.
+export function changedVowelOnRepeat(sites: PronunciationSite[], sounds: HeardSound[], previous: QuranLabFinding | { kind: 'word' },
+    corroborates?: (expected: number, heard: HeardSound) => boolean): QuranLabFinding | undefined {
+    const spoken = sounds.filter(sound => sound.id >= 2 && sound.id <= 37);
+    const [onset, vowel] = spoken;
+    if (sites.length >= 3 && onset && vowel && corroborates &&
+        ((previous.kind === 'letter' && previous.unit === sites[0].unit) ||
+         (previous.kind === 'haraka' && previous.unit === sites[1].unit)) &&
+        consonant(sites[0].id) && onset.id === sites[0].id && (onset.confidence ?? 0) >= .9 &&
+        shortVowel(sites[1].id) && shortVowel(vowel.id) && vowel.id !== sites[1].id &&
+        vowel.firstMs - onset.lastMs <= 200 && corroborates(sites[1].id, vowel)) {
+        return { kind:'haraka', check:'vowel_sub', unit:sites[1].unit, word:sites[1].word,
+            experimental:false, expected:sites[1].id, heard:vowel.id, fromMs:vowel.firstMs, toMs:vowel.lastMs };
+    }
+    const ending = sites.slice(spoken.length).map(site => site.id);
+    const validStop = ending.length === 1 && shortVowel(ending[0])
+        || ending.length === 2 && [32,33].includes(ending[0]) && ending[1] === 30;
+    if (spoken.length < 3 || spoken.length > sites.length || (ending.length && !validStop)) return;
+    const different = spoken.flatMap((sound,i) => sound.id === sites[i].id ? [] : [i]);
+    const i = different[0];
+    if (different.length !== 1 || i === 0 || i + 1 >= spoken.length) return;
+    const site = sites[i], observed = spoken[i];
+    if (!shortVowel(site.id) || observed.id < 31 || observed.id > 36
+        || (observed.confidence ?? 0) < .88 || (spoken[i-1].confidence ?? 0) < .72
+        || (spoken[i+1].confidence ?? 0) < .72 || spoken.some(sound => (sound.confidence ?? 0) < .55)) return;
+    if (previous.kind !== 'word' && previous.unit !== site.unit) {
+        const old = sites.findIndex(candidate => candidate.unit === previous.unit);
+        if (!['letter','haraka'].includes(previous.kind) || (spoken[old]?.confidence ?? 0) < .88) return;
+    }
+    const tooLong = observed.id === site.id + 3;
+    if (tooLong && (isBriefVowel(site.id,observed,spoken[i+1]) || observed.lastMs - observed.firstMs < 140)) return;
+    return { kind:tooLong ? 'madd' : 'haraka', check:tooLong ? 'short_to_long' : 'vowel_sub', unit:site.unit, word:site.word,
+        experimental:false, expected:site.id, heard:observed.id, fromMs:observed.firstMs, toMs:observed.lastMs };
+}
+
 export function startsWithJoinedArticle(units: readonly number[], text: string) {
     return units.length > 0 && units[0] !== 2 && text.startsWith('ٱل');
 }
@@ -36,7 +72,7 @@ export function wordPractice(sites: ReturnType<typeof pronunciationSites>, findi
     const word = sites.filter(site => site.word === finding.word);
     if (!word.length) return null;
     const focus = finding.kind === 'word' ? -1 : word.findIndex(site => site.unit === finding.unit
-        && (site.id === finding.expected || (finding.expected === undefined && (finding.check==='madd' || finding.check==='qalqalah'))));
+        && (site.id === finding.expected || (finding.expected === undefined && ['madd','qalqalah','gemination','vowel_ins'].includes(finding.check))));
     if (finding.kind !== 'word' && focus < 0) return null;
     const units = word.map(site => site.id);
     const forms: WordForm[] = [{ units, focus }];

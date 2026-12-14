@@ -1,0 +1,114 @@
+{
+  "omitted": [
+    "Il manque le mot souligné. Écoute-le, puis répète-le seul.",
+    "Repère sa place dans le verset. Je te redonne ce mot seul."
+  ],
+  "incomplete": [
+    "Tu as commencé ce mot. Écoute sa fin, puis reprends-le en entier.",
+    "Garde le début et va jusqu’au dernier son du modèle."
+  ],
+  "fatha": [
+    "Ouvre légèrement la bouche pour un « a » bref sur la lettre indiquée.",
+    "Fais le « a », puis passe aussitôt au son suivant."
+  ],
+  "kasra": [
+    "Sur la lettre indiquée, fais un « i » bref.",
+    "Garde les lèvres détendues. Écoute le « i » court, puis reprends le mot."
+  ],
+  "damma": [
+    "Arrondis les lèvres pour un « ou » très court sur cette lettre.",
+    "Forme le « ou », puis quitte aussitôt cette voyelle. Écoute."
+  ],
+  "extra_vowel": [
+    "Enchaîne les deux sons sans glisser de voyelle entre eux.",
+    "Écoute comment la première consonne rejoint la suivante en un seul geste."
+  ],
+  "vowel": [
+    "Écoute la voyelle sur la lettre indiquée, puis reprends le mot.",
+    "Concentre-toi sur la voyelle soulignée dans ce mot."
+  ],
+  "letter_missing": [
+    "Fais entendre la consonne indiquée avant de passer à la suite.",
+    "Repère cette consonne dans le mot. Écoute comment elle s’enchaîne."
+  ],
+  "tha": [
+    "Pour cette lettre, avance légèrement la pointe de la langue entre les dents et laisse passer l’air.",
+    "Ramène la pointe de la langue près du bord des incisives du haut, puis laisse passer le souffle."
+  ],
+  "letter": [
+    "Écoute la consonne indiquée, puis reprends le mot en gardant ce son.",
+    "Compare le son de cette consonne dans ta récitation et dans le modèle."
+  ],
+  "madd_two": [
+    "Tiens cette voyelle pendant deux temps à ton rythme, puis passe à la lettre suivante.",
+    "Écoute où finit la voyelle longue. Garde sa durée en reprenant le mot."
+  ],
+  "madd_short": [
+    "Prolonge la voyelle soulignée. Écoute le moment où le récitateur passe à la lettre suivante.",
+    "Prends comme repère la durée indiquée et garde le même rythme."
+  ],
+  "madd_long": [
+    "Raccourcis la voyelle soulignée. Écoute quand commence la consonne suivante.",
+    "Essaie de rejoindre le son suivant un peu plus tôt, en gardant ton rythme."
+  ],
+  "shadda": [
+    "Tiens la consonne doublée, puis relâche-la sur sa voyelle.",
+    "Fais entendre la consonne doublée en un seul geste, sans glisser de voyelle au milieu."
+  ],
+  "qalqala": [
+    "Relâche la consonne indiquée d’un petit coup, sans ajouter de voyelle.",
+    "Écoute le rebond de cette consonne. Fais-le entendre une seule fois."
+  ],
+  "unclear": [
+    "Je n’ai pas bien distingué ce passage. Écoute le mot, puis redis-le seul.",
+    "Redis juste ce mot quand tu es prêt."
+  ],
+  "vowel_now_long": [
+    "La voyelle est juste cette fois. Fais-la plus brève, puis enchaîne.",
+    "Garde le même son et passe un peu plus vite à la consonne suivante."
+  ],
+  "unclear_onset": [
+    "Je n’ai pas bien entendu le début. Écoute, puis reprends le mot entier.",
+    "Répète le mot depuis sa première lettre, à ton rythme."
+  ],
+  "letter_fixed": [
+    "La consonne est juste cette fois. Écoute la voyelle qui la suit.",
+    "Garde cette consonne et ajuste seulement sa voyelle."
+  ],
+  "i_a": [
+    "Le son ressemble à un « i ». Ouvre un peu plus la bouche pour un « a » bref.",
+    "Passe du « i » au « a » en abaissant légèrement la mâchoire."
+  ],
+  "ou_a": [
+    "Le son ressemble à « ou ». Relâche les lèvres et ouvre pour un « a » bref.",
+    "Évite d’arrondir les lèvres. Fais entendre un « a » court."
+  ],
+  "a_i": [
+    "Le son ressemble à un « a ». Resserre légèrement la bouche pour un « i » bref.",
+    "Relève un peu la langue vers le palais pour passer du « a » au « i »."
+  ],
+  "ou_i": [
+    "Le son ressemble à « ou ». Détends les lèvres pour un « i » bref.",
+    "Évite d’arrondir les lèvres. Fais entendre un « i » court."
+  ],
+  "a_ou": [
+    "Le son ressemble à un « a ». Arrondis les lèvres pour un « ou » bref.",
+    "Rapproche les lèvres en les arrondissant. Passe du « a » au « ou »."
+  ],
+  "i_ou": [
+    "Le son ressemble à un « i ». Arrondis les lèvres pour un « ou » bref.",
+    "Avance légèrement les lèvres pour passer du « i » au « ou »."
+  ],
+  "missing_a": [
+    "Le « a » est peu audible. Ouvre légèrement la bouche après la consonne.",
+    "Fais entendre un « a » bref avant de poursuivre."
+  ],
+  "missing_i": [
+    "Le « i » est peu audible. Relève légèrement la langue après la consonne.",
+    "Détache le « i » sans le prolonger."
+  ],
+  "missing_ou": [
+    "Le « ou » est peu audible. Arrondis les lèvres juste après la consonne.",
+    "Marque un bref « ou » avant de poursuivre."
+  ]
+}
