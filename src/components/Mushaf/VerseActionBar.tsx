@@ -8,8 +8,8 @@ import { useReadingBookmarkStore, type BookmarkView } from '../../stores/reading
 import type { VerseSelection } from './hooks/useVersePress';
 import './VerseActionBar.css';
 
-export function VerseActionBar({selection,view,onClose,onPlay,onContinue,onMore,onFavorite,onUnderstand,onAnnotate,favorite,onWord,onMagnify}: {
-    onWord?:()=>void; onMagnify?:()=>void;
+export function VerseActionBar({selection,view,onClose,onPlay,onContinue,onMore,onFavorite,onUnderstand,onAnnotate,favorite,onWord,onMagnify,onCompare}: {
+    onCompare?:()=>void; onWord?:()=>void; onMagnify?:()=>void;
     selection: VerseSelection; view: BookmarkView; onClose:()=>void; onPlay:()=>void; onContinue?:()=>void; onMore?:()=>void; onFavorite?:()=>void; onUnderstand?:()=>void; favorite?:boolean; onAnnotate?:()=>void;
 }) {
     const {ayah,x,y} = selection;
@@ -40,6 +40,7 @@ export function VerseActionBar({selection,view,onClose,onPlay,onContinue,onMore,
             <button onClick={() => {onClose();navigate(`/hifdh?surah=${ayah.surah}&ayah=${ayah.numberInSurah}`);}}><Brain size={20}/><span>Mémoriser</span></button>
             <button className="verse-action-bar__more" aria-label="Autres actions" aria-expanded={onFavorite ? expanded : undefined} onClick={() => {if(onFavorite || !onMore) setExpanded(!expanded); else {onMore();onClose();}}}><MoreHorizontal size={20}/></button>
         </div>
+        {onCompare&&<button onClick={()=>{onClose();onCompare();}}>Comparer les deux versets proches</button>}
         {onContinue&&<button className="verse-action-bar__continue" onClick={()=>{onContinue();onClose();}}><Play size={17}/>Lire à partir d’ici</button>}
         {(onWord||onMagnify)&&<div className="verse-action-bar__word-tools">{onWord&&<button onClick={()=>{onWord();onClose();}}><Type size={17}/>Mot : sens et prononciation</button>}{onMagnify&&<button onClick={()=>{onMagnify();onClose();}}><ScanLine size={17}/>Agrandir cette ligne</button>}</div>}
         <Suspense fallback={null}><StoryContextButton verseKey={`${ayah.surah}:${ayah.numberInSurah}`} onClose={onClose}/></Suspense>

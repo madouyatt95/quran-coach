@@ -1,6 +1,9 @@
 import UIKit
 import Capacitor
 import AVFAudio
+#if DEBUG
+import UserNotifications
+#endif
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -12,6 +15,23 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         } catch {
             NSLog("Quran Coach: playback audio category unavailable: %@", error.localizedDescription)
         }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--check-reminders") {
+            // Allow the web scene to renew its plan, then report only aggregate device state.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                Task {
+                    let center = UNUserNotificationCenter.current()
+                    let settings = await center.notificationSettings()
+                    let pending = await center.pendingNotificationRequests()
+                    let identifiers = pending.compactMap { Int($0.identifier) }
+                    let prayers = identifiers.filter { (1000..<2000).contains($0) }.count
+                    let daily = identifiers.filter { (2000...2001).contains($0) }.count
+                    let calls = identifiers.filter { (7000..<7025).contains($0) }.count
+                    print("[QC-reminders] authorized=\(settings.authorizationStatus == .authorized) alerts=\(settings.alertSetting == .enabled) prayers=\(prayers) daily=\(daily) adhan=\(calls)")
+                }
+            }
+        }
+        #endif
         return true
     }
 

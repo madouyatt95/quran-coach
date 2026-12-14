@@ -33,6 +33,7 @@ import { InstallPrompt } from './components/InstallPrompt/InstallPrompt';
 import { InvisibleCoachLayer } from './components/InvisibleCoach/InvisibleCoachLayer';
 import { UpdateBanner } from './components/UpdateBanner';
 import { KhatmCelebration } from './components/KhatmCelebration';
+import { startNotificationRenewal } from './lib/notificationRenewal';
 import { updateLastVisit } from './lib/notificationService';
 import { trackAppOpen, trackPageView } from './lib/analyticsService';
 import './index.css';
@@ -119,6 +120,7 @@ function AppContent() {
   const { theme, arabicFontSize, arabicFontFamily } = useSettingsStore();
   const { surahs, setSurahs } = useQuranStore();
   useRegularity();
+  useEffect(startNotificationRenewal, []);
   useWidgetNavigation();
   useEffect(() => startCarMediaBridge(), []);
   useEffect(() => startActivityWidgetBridge(), []);

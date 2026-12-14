@@ -1,3 +1,4 @@
+import {renewNotifications} from '../lib/notificationRenewal';
 import {OpeningPreference} from '../components/Notebook/OpeningPreference';
 import {AppHealth} from '../components/Settings/AppHealth';
 import {HouseholdProfiles} from '../components/HouseholdProfiles';
@@ -58,6 +59,7 @@ export function SettingsPage() {
         setStarryMode,
     } = useSettingsStore();
 
+    const [reminderStatus,setReminderStatus]=useState('');
     const notif = useNotificationStore();
     const prayerStore = usePrayerStore();
     const [hifdhVersion, setHifdhVersion] = useHifdhInterfaceVersion();
@@ -106,6 +108,7 @@ export function SettingsPage() {
                 }
             } catch (err: any) {
                 console.error('[Settings] Failed to enable notifications:', err);
+                alert('Impossible d’activer les rappels. Vérifiez la connexion et les autorisations, puis réessayez.');
             }
             setSubscribing(false);
         } else {
@@ -351,6 +354,8 @@ export function SettingsPage() {
 
                 {notif.enabled && (
                     <>
+                        <button onClick={async()=>{setReminderStatus('Vérification…');try{setReminderStatus(await renewNotifications());}catch{setReminderStatus('Échec du renouvellement. Vérifiez votre connexion et réessayez.');}}}>Vérifier et renouveler mes rappels</button>
+                        {reminderStatus&&<p role="status">{reminderStatus}</p>}
                         <div className="settings-item">
                             <div className="settings-item__label">
                                 <span className="settings-item__title">🕌 {t('settings.prayerReminders', 'Rappels de prière')}</span>
@@ -416,7 +421,7 @@ export function SettingsPage() {
                                     transition: 'all 0.3s',
                                 }}
                             >
-                                {testSent ? `✅ ${t('settings.testSent', 'Envoyée !')}` : `🔔 ${t('settings.sendTest', 'Envoyer un test')}`}
+                                {testSent ? 'Test local déclenché' : 'Tester une notification sur cet appareil'}
                             </button>
                         </div>
                     </>

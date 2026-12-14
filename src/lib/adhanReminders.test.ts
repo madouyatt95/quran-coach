@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-const mocks=vi.hoisted(()=>({cancel:vi.fn(async()=>{}),schedule:vi.fn(async()=>{}),pending:vi.fn(async()=>({notifications:[{id:1000},{id:7000},{id:9000}]}))}));
+const mocks=vi.hoisted(()=>({cancel:vi.fn(async()=>{}),schedule:vi.fn(async()=>{}),pending:vi.fn(async()=>({notifications:[{id:1999},{id:7000},{id:9000}]}))}));
 vi.mock('@capacitor/core',()=>({Capacitor:{isNativePlatform:()=>true}}));
 vi.mock('@capacitor/local-notifications',()=>({LocalNotifications:{getPending:mocks.pending,cancel:mocks.cancel,schedule:mocks.schedule}}));
 vi.mock('./supabase',()=>({supabase:{}}));
@@ -12,7 +12,7 @@ import {usePrayerStore} from '../stores/prayerStore';
 beforeEach(()=>{useNotificationStore.persist.setOptions({storage:createJSONStorage(createMemoryStorage)});usePrayerStore.persist.setOptions({storage:createJSONStorage(createMemoryStorage)});vi.clearAllMocks();vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));useNotificationStore.setState({enabled:true,prayerEnabled:true,adhanEnabled:false,prayerMinutesConfig:{fajr:10,dhuhr:10,asr:10,maghrib:10,isha:10}});usePrayerStore.setState({lat:48.85,lng:2.35});});
 afterEach(()=>vi.useRealTimers());
 it('rescheduling reminders preserves adhan and unrelated IDs and excludes past times',async()=>{
- await updatePushPreferences({});expect(mocks.cancel).toHaveBeenCalledWith({notifications:[{id:1000}]});
+ await updatePushPreferences({});expect(mocks.cancel).toHaveBeenCalledWith({notifications:[{id:1999}]});
  expect(mocks.schedule).toHaveBeenCalledWith({notifications:expect.arrayContaining([expect.objectContaining({id:1000,sound:'default'})])});
  const call=vi.mocked(mocks.schedule).mock.calls as unknown as [{notifications:{id:number;schedule:{at:Date}}[]}][];
  expect(call[0][0].notifications.every(n=>n.id<2000&&n.schedule.at.getTime()>Date.now())).toBe(true);

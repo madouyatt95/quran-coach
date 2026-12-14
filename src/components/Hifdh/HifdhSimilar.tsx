@@ -9,15 +9,8 @@ import { loadComparisonCorpus, similarCandidates } from '../../lib/similarRecita
 import { weakWords } from '../../lib/hifdhJourney';
 import type { CoachReviewEntry } from '../../lib/coachSession';
 import type { Ayah } from '../../types';
-interface Pair {
-    id: string;
-    refs: [
-        Passage,
-        Passage
-    ];
-    label: string;
-}
-const defaults: Pair[] = [{ id: '23:1-87:14', refs: [{ surah: 23, ayah: 1 }, { surah: 87, ayah: 14 }], label: 'Deux ouvertures : « A réussi… »' }, { id: '2:136-3:84', refs: [{ surah: 2, ayah: 136 }, { surah: 3, ayah: 84 }], label: 'La profession de foi' }, { id: '2:58-7:161', refs: [{ surah: 2, ayah: 58 }, { surah: 7, ayah: 161 }], label: 'Deux invitations semblables' }];
+import {defaults,type Pair} from '../../lib/versePairs';
+import './HifdhJourney.css';
 interface PairState {
     custom: Pair[];
     results: Record<string, {
@@ -35,8 +28,8 @@ const usePairs = create<PairState>()(persist(set => ({ custom: [], results: {}, 
         due.setDate(due.getDate() + (ok ? 3 : 1));
         return { results: { ...s.results, [id]: { wrong: prev.wrong + Number(!ok), right: prev.right + Number(ok), at: now.toISOString(), due: due.toISOString() } } };
     }) }), { name: 'quran-coach-confusions-v1' }));
-export function HifdhSimilar({ errors }: {
-    errors: CoachReviewEntry[];
+export function HifdhSimilar({ errors, initialPair }: {
+    errors: CoachReviewEntry[]; initialPair?:string;
 }) {
     const { custom, results, add, answer } = usePairs();
     const players=useRef<Array<HTMLAudioElement|null>>([]);
@@ -65,7 +58,7 @@ export function HifdhSimilar({ errors }: {
         const score = (p: Pair) => (results[p.id]?.wrong || 0) * 2 - (results[p.id]?.right || 0) + Number(p.refs.some(r => weak.some(w => w.surah === r.surah && w.ayah === r.ayah))) * 5;
         return score(b) - score(a);
     }), [custom, suggested, results, errors]); // Order by observed difficulty; refs are always fetched from the Quran API.
-    const [id, setId] = useState(pairs[0].id), [verses, setVerses] = useState<Ayah[]>([]), [error, setError] = useState('');
+    const [id, setId] = useState(initialPair??pairs[0].id), [verses, setVerses] = useState<Ayah[]>([]), [error, setError] = useState('');
     const [refs, setRefs] = useState(['', '']), [quiz, setQuiz] = useState(false), [target, setTarget] = useState(0), [result, setResult] = useState<boolean | null>(null), [reverse, setReverse] = useState(false), [retry, setRetry] = useState(0);
     const pair = pairs.find(p => p.id === id) || pairs[0];
     useEffect(() => {
@@ -121,7 +114,7 @@ export function HifdhSimilar({ errors }: {
     {quiz && canQuiz ? <div className="journey-quiz"><h4>Quelle formulation appartient à {pair.refs[target].surah}:{pair.refs[target].ayah} ?</h4><p dir="rtl" lang="ar">{words[target].slice(0, firstDiff).join(' ')} …</p>
       {(reverse ? [1, 0] : [0, 1]).map(i => <button key={i} disabled={result !== null} dir="rtl" lang="ar" onClick={() => { const ok = i === target; setResult(ok); answer(pair.id, ok); }}>{words[i].slice(Math.min(...diffs[i])).join(' ')}</button>)}
       {result !== null && <><p role="status">{result ? 'Bonne distinction.' : 'À revoir : comparez les mots surlignés.'} Prochaine vérification : {new Date(results[pair.id].due).toLocaleDateString('fr-FR')}.</p><button onClick={() => setQuiz(false)}>Comparer les deux versets</button><button onClick={startQuiz}>Tester l’autre passage</button></>}
-    </div> : <>{verses.map((v, i) => <div className="journey-verse" key={v.number}><strong>{v.surah}:{v.numberInSurah}</strong><p dir="rtl" lang="ar">{words[i].map((w, j) => <span key={j} className={diffs[i].has(j) ? 'journey-difference' : ''}>{w} </span>)}</p><audio ref={node=>{if(!node)players.current[i]?.pause();players.current[i]=node;}} onPlay={()=>players.current.forEach((a,j)=>{if(i!==j)a?.pause();})} controls preload="none" src={getAudioUrl('ar.alafasy', v.number)}/></div>)}<button disabled={!canQuiz} onClick={startQuiz}>Tester les formulations</button></>}
+    </div> : <><div className="journey-pair-spread">{verses.map((v, i) => <div className="journey-verse" key={v.number}><strong>{v.surah}:{v.numberInSurah}</strong><p dir="rtl" lang="ar">{words[i].map((w, j) => <span key={j} className={diffs[i].has(j) ? 'journey-difference' : ''}>{w} </span>)}</p><audio ref={node=>{if(!node)players.current[i]?.pause();players.current[i]=node;}} onPlay={()=>players.current.forEach((a,j)=>{if(i!==j)a?.pause();})} controls preload="none" src={getAudioUrl('ar.alafasy', v.number)}/></div>)}</div><button disabled={!canQuiz} onClick={startQuiz}>Tester les formulations</button></>}
     {results[pair.id] && <p>{results[pair.id].right} réussites · {results[pair.id].wrong} confusions · {Date.parse(results[pair.id].due) <= Date.now() ? 'À revoir aujourd’hui' : `À revoir le ${new Date(results[pair.id].due).toLocaleDateString('fr-FR')}`}</p>}
     <details><summary>Ajouter deux passages que je confonds</summary><div className="journey-ref-inputs">{refs.map((v, i) => <label key={i}>Référence {i + 1}<input placeholder={i ? '7:161' : '2:58'} value={v} onChange={e => setRefs(a => a.map((x, j) => j === i ? e.target.value : x))}/></label>)}</div><button onClick={() => void addPair()}>Vérifier et ajouter</button></details>
   </section>;

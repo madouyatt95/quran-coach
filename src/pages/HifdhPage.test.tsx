@@ -134,3 +134,23 @@ it('alternates timed turns, increases speed and cancels a pending restart', asyn
   expect(audio.src).toContain('/1001.mp3');
  } finally { vi.useRealTimers(); }
 });
+
+it('masque les mots au pli, révèle un indice puis retrouve le passage à plat',async()=>{
+ const layout=await import('../lib/nativeLayout');
+ const flat={width:innerWidth,height:innerHeight,divisions:[],occlusions:[]};
+ const report=vi.spyOn(layout,'getNativeViewport');
+ await mount();
+ const option=host.querySelector<HTMLInputElement>('.hifdh-fold-option input')!;
+ await act(async()=>option.click());
+ expect(host.querySelector('.hifdh-word--blind')).toBeNull();
+ report.mockReturnValue({...flat,divisions:[{x:0,y:innerHeight/2,width:innerWidth,height:8}]});
+ await act(async()=>{window.dispatchEvent(new Event('qc-native-layout'));});
+ expect(host.querySelector('.hifdh-word--blind')).not.toBeNull();
+ await click('Révéler le prochain mot');
+ expect(host.querySelectorAll('.hifdh-assisted')).toHaveLength(1);
+ report.mockReturnValue(null);
+ await act(async()=>{window.dispatchEvent(new Event('qc-native-layout'));});
+ expect(host.querySelector('.hifdh-word--blind')).toBeNull();
+ expect(host.querySelectorAll('.hifdh-assisted')).toHaveLength(1);
+ expect(m.play).not.toHaveBeenCalled();
+});

@@ -67,7 +67,7 @@ export async function subscribeToPush(options: {
 }): Promise<boolean> {
     try {
         if (Capacitor.isNativePlatform()) {
-            return true; // We use Local Notifications on Native
+            return true; // Scheduling begins when the enabled preference is saved.
         }
 
         if (!VAPID_PUBLIC_KEY) {
@@ -110,8 +110,8 @@ export async function subscribeToPush(options: {
             daruri_asr_enabled: options.daruriAsrEnabled ?? false,
             akhir_isha_enabled: options.akhirIshaEnabled ?? false,
             prayer_settings: options.prayerSettings || {},
-            latitude: lat || null,
-            longitude: lng || null,
+            latitude: lat ?? null,
+            longitude: lng ?? null,
             timezone,
             updated_at: new Date().toISOString(),
         };
@@ -160,14 +160,11 @@ export async function updatePushPreferences(prefs: {
             const notificationState = useNotificationStore.getState();
             const pConf = prefs.prayerMinutesConfig ?? notificationState.prayerMinutesConfig;
             
-            // Replace only prayer reminders; preserve adhan and other scheduled notifications.
-            try {
-                const pending = await LocalNotifications.getPending();
-                const reminders = pending.notifications.filter(n => n.id >= 1000 && n.id < 2000);
-                if (reminders.length > 0) {
-                    await LocalNotifications.cancel({ notifications: reminders });
-                }
-            } catch (e) { console.error('Cancel failed', e); }
+            const pending = await LocalNotifications.getPending();
+            const previous = pending.notifications.filter(n => n.id >= 1000 && n.id < 2000);
+            const cancelPrevious = async () => {
+                if (previous.length) await LocalNotifications.cancel({ notifications: previous });
+            };
 
             const PRAYER_NAMES_AR: Record<string, string> = {
                 fajr: 'الفجر', dhuhr: 'الظهر',
@@ -179,10 +176,12 @@ export async function updatePushPreferences(prefs: {
                 asr: '🌤️', maghrib: '🌅', isha: '🌙',
             };
 
-            if (!notificationState.enabled || !(prefs.prayerEnabled ?? notificationState.prayerEnabled) || lat == null || lng == null) {
+            if (!notificationState.enabled || !(prefs.prayerEnabled ?? notificationState.prayerEnabled)) {
+                await cancelPrevious();
                 return true;
             }
 
+            if (lat == null || lng == null) return false;
             const prayers = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
             const notificationsToSchedule = [];
             let notifId = 1000;
@@ -236,13 +235,11 @@ export async function updatePushPreferences(prefs: {
             }
 
             if (notificationsToSchedule.length > 0) {
-                try {
-                    await LocalNotifications.schedule({ notifications: notificationsToSchedule });
-                    console.log(`[Native] Scheduled ${notificationsToSchedule.length} local prayer notifications.`);
-                } catch (e) {
-                    console.error('Failed to schedule local notifications', e);
-                }
+                await LocalNotifications.schedule({ notifications: notificationsToSchedule });
             }
+            const planned = new Set(notificationsToSchedule.map(n => n.id));
+            const obsolete = previous.filter(n => !planned.has(n.id));
+            if (obsolete.length) await LocalNotifications.cancel({ notifications: obsolete });
             return true;
         }
 
@@ -315,8 +312,10 @@ export async function updatePushLocation(latitude: number, longitude: number): P
 export async function unsubscribeFromPush(): Promise<void> {
     try {
         if (Capacitor.isNativePlatform()) {
+            const pending = await LocalNotifications.getPending();
+            const owned = pending.notifications.filter(n => n.id >= 1000 && n.id < 2002);
+            if (owned.length) await LocalNotifications.cancel({ notifications: owned });
             await LocalNotifications.removeAllDeliveredNotifications();
-            // TODO: Unschedule all future notifications if desired
             return;
         }
 
@@ -367,7 +366,7 @@ export async function sendTestNotification(): Promise<boolean> {
                     {
                         title: "🔔 Quran Coach",
                         body: "Les notifications natives fonctionnent parfaitement ! بارك الله فيك",
-                        id: new Date().getTime(),
+                        id: 2999,
                         schedule: { at: new Date(Date.now() + 1000) },
                     }
                 ]

@@ -1,4 +1,5 @@
 import {useRepeatTurn} from '../components/Hifdh/useRepeatTurn';
+import {usePupitreLayout} from '../components/Pupitre/usePupitreLayout';
 import {VerseStudio} from '../components/Hifdh/VerseStudio';
 import {profileStorage} from '../lib/profileStorage';
 import {usePageState} from '../hooks/usePageState';
@@ -64,6 +65,9 @@ export function HifdhPage() {
     const [step,setStep] = usePageState<HifdhStep>('step:'+location.search,'listen');
     const wordStudyHost=useRef<HTMLDivElement>(null);
     const [revealedHints,setRevealedHints]=useState<Set<string>>(()=>new Set());
+    const posture = usePupitreLayout(!journeyActive&&view==='training','memorization');
+    const [foldExercise,setFoldExercise] = useState(false);
+    const practiceFold = foldExercise && (posture.layout==='desk' || posture.device.nativeFold?.layout==='desk');
     const [settingsOpen,setSettingsOpen] = useState(false);
     const [libraryOpen,setLibraryOpen] = useState(false);
     const [queue,setQueue] = useState<ReviewPassage[]>([]);
@@ -830,6 +834,9 @@ export function HifdhPage() {
         return `${mins}:${secs.toString().padStart(2, '0')}`;
     };
 
+    useEffect(()=>{
+        if(practiceFold){stopPlayback();setRevealedHints(new Set());}
+    },[practiceFold,stopPlayback,selectedSurah,startAyah,endAyah]);
     return (
         <div className="hifdh-page">
             <div className="hifdh-page__header-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -985,7 +992,8 @@ export function HifdhPage() {
             {audioError && <p className="hifdh-audio-error" role="alert">{audioError}</p>}
 <div className="hifdh-step-hint">                <p>{step==='listen'?'Écoutez le passage, puis récitez à votre rythme.':step==='recite'?'Récitez le passage. Le suivi vocal vous aide à repérer les mots à retravailler.':'Évaluez votre rappel et préparez votre prochaine séance.'}</p></div>
             {/* Main Player Area */}
-            <div className="hifdh-main-card"><Pupitre activity="memorization" title="Mémorisation" className="hifdh-pupitre" enabled={!journeyActive&&view==='training'}><PupitreTop aria-label="Passage à mémoriser">
+            {!journeyActive&&view==='training'&&<label className="hifdh-fold-option"><input type="checkbox" checked={foldExercise} onChange={e=>{setFoldExercise(e.target.checked);setRevealedHints(new Set());}}/> Replier pour réciter, rouvrir pour vérifier</label>}
+            <div className="hifdh-main-card"><Pupitre activity="memorization" layoutState={posture} title="Mémorisation" className="hifdh-pupitre" enabled={!journeyActive&&view==='training'}><PupitreTop aria-label="Passage à mémoriser">
                 <audio
                     ref={audioRef}
                     onEnded={event => { if (!event.isTrusted || event.currentTarget.ended) handleAudioEnded(); }}
@@ -1026,8 +1034,8 @@ export function HifdhPage() {
                                             else if (wordState === 'current') coachClass = 'hifdh-word--current';
                                         }
 
-                                        const isBlind = coach.isCoachMode && coach.blindMode;
-                                        const isRevealed = wordState === 'correct' || revealedHints.has(`${selectedSurah}:${ayah.numberInSurah}:${wIdx}`);
+                                        const isBlind = practiceFold || (coach.isCoachMode && coach.blindMode);
+                                        const isRevealed = (!practiceFold && wordState === 'correct') || revealedHints.has(`${selectedSurah}:${ayah.numberInSurah}:${wIdx}`);
                                         const showText = !isBlind || isRevealed;
 
                                         return (
@@ -1037,7 +1045,7 @@ export function HifdhPage() {
                                                     ${activeWordIndex === wIdx ? 'highlight' : ''}
                                                     ${isSelected ? 'range-selected' : ''}
                                                     ${isPartiallySelected ? 'single-selected' : ''}
-                                                    ${coachClass}
+                                                    ${coachClass} ${foldExercise && isRevealed ? 'hifdh-assisted' : ''}
                                                     ${isBlind && !isRevealed ? 'hifdh-word--blind' : ''}
                                                     ${isBlind && isRevealed ? 'hifdh-word--revealed' : ''}
                                                 `}
@@ -1065,8 +1073,8 @@ export function HifdhPage() {
                                             else if (wordState === 'current') coachClass = 'hifdh-word--current';
                                         }
 
-                                        const isBlind = coach.isCoachMode && coach.blindMode;
-                                        const isRevealed = wordState === 'correct' || revealedHints.has(`${selectedSurah}:${ayah.numberInSurah}:${wIdx}`);
+                                        const isBlind = practiceFold || (coach.isCoachMode && coach.blindMode);
+                                        const isRevealed = (!practiceFold && wordState === 'correct') || revealedHints.has(`${selectedSurah}:${ayah.numberInSurah}:${wIdx}`);
                                         const showText = !isBlind || isRevealed;
 
                                         return (
@@ -1075,7 +1083,7 @@ export function HifdhPage() {
                                                 className={`hifdh-word hifdh-word--dimmed
                                                     ${isSelected ? 'range-selected' : ''}
                                                     ${isPartiallySelected ? 'single-selected' : ''}
-                                                    ${coachClass}
+                                                    ${coachClass} ${foldExercise && isRevealed ? 'hifdh-assisted' : ''}
                                                     ${isBlind && !isRevealed ? 'hifdh-word--blind' : ''}
                                                     ${isBlind && isRevealed ? 'hifdh-word--revealed' : ''}
                                                 `}
@@ -1151,13 +1159,13 @@ export function HifdhPage() {
                                             </span>
                                         </div>
 
-                                        {showPhonetics && transliterations.has(ayah.number) && (
+                                        {!practiceFold && showPhonetics && transliterations.has(ayah.number) && (
                                             <div className="hifdh-verse-card__phonetics" dir="ltr">
                                                 {transliterations.get(ayah.number)}
                                             </div>
                                         )}
 
-                                        {translations.has(ayah.number) && (
+                                        {!practiceFold && translations.has(ayah.number) && (
                                             <div className="hifdh-verse-card__translation" dir="ltr">
                                                 {translations.get(ayah.number)}
                                             </div>
@@ -1192,11 +1200,13 @@ export function HifdhPage() {
                     <button disabled={!currentAyah} onClick={replayPassage}>Réécouter</button>
                     <button onClick={() => { stopPlayback(); void coach.stopCoachListening(); setStep('review'); }}>Terminer</button>
                 </> : <button onClick={() => setStep('listen')}>Reprendre l’écoute</button>}
+                {practiceFold && <button disabled={!coach.blindMode&&!practiceFold} onClick={()=>{const a=ayahs[currentAyahIndex];if(!a)return;const words=recitationWords(a.text);const next=words.findIndex((_,i)=>(practiceFold||coach.wordStates.get(`${currentAyahIndex}-${i}`)!=='correct')&&!revealedHints.has(`${selectedSurah}:${a.numberInSurah}:${i}`));if(next>=0)setRevealedHints(old=>new Set([...old,`${selectedSurah}:${a.numberInSurah}:${next}`]));}}>Révéler le prochain mot</button>}
                 </nav>
                 {step === 'recite' && <button aria-pressed={coach.blindMode} onClick={() => {
                     if (!coach.isCoachMode) coach.selectCoachMode('magic_reveal'); else coach.toggleBlindMode();
                 }}>{coach.blindMode ? 'Afficher le passage' : 'Masquer le passage'}</button>}
                 </div></PupitreOnly><div ref={wordStudyHost}/>{currentAyah&&!journeyActive&&view==='training'&&<VerseStudio key={currentAyah.number} ayah={currentAyah} observations={Object.entries(coach.coachMistakes||{}).filter(([key])=>key.startsWith(currentAyahIndex+'-'))} dismiss={coach.dismissCoachMistake} stopMain={()=>{stopPlayback();void coach.stopCoachListening();}} reference={getAudioUrl(HIFDH_RECITER,currentAyah.number)}/>}
+            {practiceFold&&ayahs.length>1&&<label>Verset à réciter <select value={currentAyahIndex} onChange={e=>setCurrentAyahIndex(Number(e.target.value))}>{ayahs.map((a,i)=><option key={a.number} value={i}>{a.surah}:{a.numberInSurah}</option>)}</select></label>}
             <div className="hifdh-command-dock" role="region" aria-label="Lecteur flottant de mémorisation">
             <section id="hifdh-floating-settings" className="hifdh-dock-settings" hidden={!settingsOpen} onClickCapture={()=>{sessionTouched.current=true;}}>
                 <h2>Réglages de lecture</h2>
