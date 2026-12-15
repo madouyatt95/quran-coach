@@ -1,9 +1,7 @@
 import type { PracticeFinding } from '../components/Hifdh/pronunciationFeedback';
 import type { MemoryLang } from '../components/Hifdh/memorizationI18n';
 import { quranWordAudioUrl } from './interactiveMushaf/model';
-
-
-import frenchCues from '../../ios/App/App/TajwidData/CoachAudio/guidance-fr.json';
+import frenchCues from '../data/coachGuidanceFr.json';
 
 export function frenchGuidance(finding: PracticeFinding, retry = false, unclear = false) {
     function category(): keyof typeof frenchCues {
