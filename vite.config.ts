@@ -62,7 +62,7 @@ export default defineConfig({
         ]
       },
       injectManifest: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,json,mp3,wav}', 'fonts/amiri-quran/AmiriQuran-Regular.ttf'],
+        globPatterns: ['coach-audio/fr/*.m4a', '**/*.{js,css,html,ico,png,svg,woff2,json,mp3,wav}', 'fonts/amiri-quran/AmiriQuran-Regular.ttf'],
         globIgnores: ['tafsirs/safha/*.ar.json','tafsirs/safha/*.en.json','version.json','tilawa/**','audio/narration/**/*.mp3','audio/invocations/**/*.mp3','data/quranlab-phonetics-v1/**'],
         maximumFileSizeToCacheInBytes: 15 * 1024 * 1024, // Augmenter la limite à 15 Mo pour permettre le cache des gros JSON (comme le Tafsir ou le Coran complet)
       },

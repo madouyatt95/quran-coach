@@ -3,6 +3,34 @@ import type { MemoryLang } from '../components/Hifdh/memorizationI18n';
 import { quranWordAudioUrl } from './interactiveMushaf/model';
 import frenchCues from '../data/coachGuidanceFr.json';
 
+type GuidanceKey = keyof typeof frenchCues;
+
+export function makhrajGuidanceKey(glyph?: string | null): GuidanceKey {
+    const base = glyph ? [...glyph].find(ch => /[\u0621-\u064A\u0671]/.test(ch)) ?? glyph : '';
+    switch (base) {
+        case 'ء':
+        case 'أ':
+        case 'إ':
+        case 'ؤ':
+        case 'ئ':
+        case 'ٱ': return 'hamza';
+        case 'ث': return 'tha';
+        case 'ح': return 'ha_throat';
+        case 'ه': return 'ha_soft';
+        case 'ع': return 'ayn_throat';
+        case 'خ':
+        case 'غ': return 'kha_ghayn';
+        case 'ق': return 'qaf_kaf';
+        case 'ص': return 'sad_sin';
+        case 'ط': return 'ta_emph';
+        case 'ض': return 'dad_dal';
+        case 'ذ': return 'dhal_zay';
+        case 'ظ': return 'zha_emph';
+        case 'ر': return 'ra_trill';
+        default: return 'letter';
+    }
+}
+
 export function frenchGuidance(finding: PracticeFinding, retry = false, unclear = false) {
     function category(): keyof typeof frenchCues {
         if (finding.kind === 'word' && finding.incomplete) return 'unclear_onset';
@@ -13,9 +41,11 @@ export function frenchGuidance(finding: PracticeFinding, retry = false, unclear 
         if (finding.kind === 'word') return finding.incomplete ? 'incomplete' : 'omitted';
         if (finding.kind === 'qalqalah') return 'qalqala';
         if (finding.kind === 'shadda') return 'shadda';
+        const rule: string = finding.check;
+        if (rule === 'ghunnah' || rule === 'tafkhim' || rule === 'tarqiq') return rule;
         if (finding.kind === 'letter') {
-            if (finding.check === 'cons_del') return 'letter_missing';
-            return finding.targetGlyph === 'ث' ? 'tha' : 'letter';
+            const key = makhrajGuidanceKey(finding.targetGlyph ?? finding.letter);
+            return finding.check === 'cons_del' && key === 'letter' ? 'letter_missing' : key;
         }
         if (finding.kind === 'haraka') {
             if (finding.correctedLetter) return 'letter_fixed';

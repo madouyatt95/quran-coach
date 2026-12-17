@@ -131,13 +131,37 @@ final class CoachVoiceDirector: NSObject, ObservableObject, AVAudioPlayerDelegat
         return entries
     }()
 
+    /// Maps a consonant glyph (stripping any attached haraka/shadda) to its specific Makhraj articulatory cue key.
+    static func makhrajGuidanceKey(for glyph: String) -> String {
+        let base = glyph.unicodeScalars.first { u in
+            (u.value >= 0x0621 && u.value <= 0x064A) || u.value == 0x0671
+        }.map { String(Character($0)) } ?? glyph
+        switch base {
+        case "ء", "أ", "إ", "ؤ", "ئ", "ٱ": return "hamza"
+        case "ث": return "tha"
+        case "ح": return "ha_throat"
+        case "ه": return "ha_soft"
+        case "ع": return "ayn_throat"
+        case "خ", "غ": return "kha_ghayn"
+        case "ق": return "qaf_kaf"
+        case "ص": return "sad_sin"
+        case "ط": return "ta_emph"
+        case "ض": return "dad_dal"
+        case "ذ": return "dhal_zay"
+        case "ظ": return "zha_emph"
+        case "ر": return "ra_trill"
+        default: return "letter"
+        }
+    }
+
     private func guidanceKey(_ finding: RawTeacherFinding) -> String {
         let value = finding.brainFinding
+        if ["ghunnah", "tafkhim", "tarqiq"].contains(value.check) { return value.check }
         switch value.kind {
         case .word: return value.incomplete ? "incomplete" : "omitted"
         case .letter:
-            if value.check == "cons_del" { return "letter_missing" }
-            return finding.expectedGlyph == "ث" ? "tha" : "letter"
+            let key = Self.makhrajGuidanceKey(for: finding.expectedGlyph)
+            return value.check == "cons_del" && key == "letter" ? "letter_missing" : key
         case .qalqalah: return "qalqala"
         case .shadda: return "shadda"
         case .haraka:

@@ -10,7 +10,10 @@ declare let self: ServiceWorkerGlobalScope;
 
 // ─── Workbox Precaching ─────────────────────────────
 // iOS media requests byte ranges even for locally cached MP3 files.
-registerRoute(({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/audio/adhan/') && url.pathname.endsWith('.mp3'), async ({request}) => {
+registerRoute(({ url }) => url.origin === self.location.origin && (
+    (url.pathname.startsWith('/audio/adhan/') && url.pathname.endsWith('.mp3'))
+    || (url.pathname.startsWith('/coach-audio/fr/') && url.pathname.endsWith('.m4a'))
+), async ({request}) => {
     const cached = await matchPrecache(request.url);
     if (!cached) return fetch(request);
     return request.headers.has('range') ? createPartialResponse(request, cached) : cached;

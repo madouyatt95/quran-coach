@@ -110,5 +110,65 @@
   "missing_ou": [
     "Le « ou » est peu audible. Arrondis les lèvres juste après la consonne.",
     "Marque un bref « ou » avant de poursuivre."
+  ],
+  "ha_throat": [
+    "Cette lettre sort du milieu de la gorge, avec un souffle pur et sec, sans vibration.",
+    "Garde la gorge légèrement serrée pour ce hâ clair, puis reprends le mot."
+  ],
+  "ha_soft": [
+    "Laisse sortir un souffle doux du fond de la gorge, sans frotter comme un hâ sec.",
+    "Relâche la gorge pour ce hâ léger, puis répète le mot."
+  ],
+  "ayn_throat": [
+    "Cette lettre vient du milieu de la gorge, avec un son profond et net, pas une simple voyelle.",
+    "Contracte doucement le milieu de la gorge pour le ayn, puis écoute le modèle."
+  ],
+  "kha_ghayn": [
+    "Place ce son tout en haut de la gorge, près du voile du palais, avec un léger frottement.",
+    "Fais vibrer le haut de la gorge sur cette lettre, puis reprends le mot."
+  ],
+  "qaf_kaf": [
+    "Appuie le fond de la langue loin derrière le palais pour un qâf profond, pas un k léger.",
+    "Recule bien le point d’appui au fond du palais pour ce qâf."
+  ],
+  "sad_sin": [
+    "Épaissis ce sifflement en relevant l’arrière de la langue vers le palais, pour un sâd lourd.",
+    "Ne le rends pas fin comme un s ; creuse la bouche pour garder le sâd emphatique."
+  ],
+  "ta_emph": [
+    "Appuie fermement la langue derrière les incisives et relève l’arrière pour un tâ emphatique.",
+    "Épaissis cette lettre pour qu’elle ne sonne pas comme un t fin."
+  ],
+  "dad_dal": [
+    "Appuie le bord de la langue contre les molaires du haut pour ce dâd lourd et allongé.",
+    "Ne le prononce pas comme un simple d ; garde l’emphase sur le côté de la langue."
+  ],
+  "dhal_zay": [
+    "Avance légèrement la pointe de la langue entre les dents pour un dhâl doux, sans siffler comme un z.",
+    "Remets la pointe de la langue au bord des dents du haut pour ce dhâl."
+  ],
+  "zha_emph": [
+    "Place la pointe de la langue entre les dents tout en épaississant le son depuis le fond de la bouche.",
+    "Garde la langue entre les dents avec une voix lourde, sans glisser vers un z."
+  ],
+  "ra_trill": [
+    "Fais toucher la pointe de la langue contre la gencive du haut en un seul battement maîtrisé.",
+    "Écoute le r du modèle, sans trop le rouler ni le prononcer de la gorge."
+  ],
+  "ghunnah": [
+    "Fais résonner la nasalisation dans le nez pendant deux temps avant de poursuivre.",
+    "Prends le temps de tenir ce son nasal par le nez. Écoute le modèle."
+  ],
+  "tafkhim": [
+    "Cette lettre doit être lourde et pleine : relève l’arrière de la langue vers le palais.",
+    "Donne plus de rondeur et d’emphase à cette lettre. Écoute."
+  ],
+  "tarqiq": [
+    "Cette lettre reste fine et légère : garde la langue basse, sans l’alourdir.",
+    "Allège le son de cette lettre avec un léger sourire, puis reprends le mot."
+  ],
+  "hamza": [
+    "Marque bien la hamza par une brève coupure nette au fond de la gorge, sans la faire disparaître.",
+    "Fais entendre le petit arrêt net de la hamza au milieu du mot, puis reprends."
   ]
 }
