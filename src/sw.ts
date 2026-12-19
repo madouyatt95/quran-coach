@@ -31,6 +31,8 @@ registerRoute(({url}) => url.origin === self.location.origin && /^\/data\/quranl
     new CacheFirst({cacheName:'quran-coach-quranlab-phonetics-v1', plugins:[new CacheableResponsePlugin({statuses:[200]})]}));
 // Optional packs: only explicitly downloaded files are stored in these caches.
 registerRoute(({url}) => url.origin === self.location.origin && url.pathname.startsWith('/tilawa/v1/'), async ({request}) => (await (await caches.open('quran-coach-tilawa-v1')).match(request)) || fetch(request));
+registerRoute(({url}) => url.origin === self.location.origin && url.pathname.startsWith('/tilawa/v5/'),
+    new CacheFirst({cacheName:'quran-coach-hifdh-v5-2.5.1', plugins:[new CacheableResponsePlugin({statuses:[200]})]}));
 // The engine verifies and caches model/reference bytes itself. Keep the small reading
 // texts and the version-matched runtime available on subsequent offline sessions.
 registerRoute(({url}) => url.origin === self.location.origin && (

@@ -76,6 +76,24 @@ export function pronunciationOnset(
             target.filter((id, n) => allConsonants[n]?.id === id).length >= target.length - 1 &&
             allConsonants[0]?.id === target[0];
         if (startsAtZero) return 0;
+        if (opening.length === 6 && opening[0] === 2 && opening[1] === 24 && reference.positions[1] === 1 &&
+            reference.phonemes.length >= 8 && allConsonants.length >= 9 && allConsonants[0].id !== opening[1]) {
+            const prefix = opening.slice(1,5).flatMap((id,n) =>
+                reference.vowelsAfter[n+1] ? [id,reference.vowelsAfter[n+1]] : [id]);
+            let accepted = 0;
+            for (let start=2; start <= Math.min(16, allConsonants.length-7); start++) {
+                if (allConsonants[start].firstMs - allConsonants[0].firstMs >= 4000 ||
+                    allConsonants[start-1].id === opening[0] || ![1,2,3,4,6,7].every(n => {
+                        const h = allConsonants[start+n-1];
+                        return h.id === reference.phonemes[n] && (h.confidence ?? 0) >= .9;
+                    })) continue;
+                const at = sounds.indexOf(allConsonants[start]);
+                if (prefix.length < 7 || !prefix.every((id,i) => sounds[at+i]?.id === id)) continue;
+                if (accepted) return 0;
+                accepted = at;
+            }
+            if (accepted) return accepted;
+        }
 
         for (let i = 1; i < sounds.length; i++) {
             const after = sounds[i];
@@ -103,6 +121,45 @@ export function pronunciationOnset(
     }
 
     return 0;
+}
+
+/** Keep a unique, vocalized join after stray speech at startup. A preceding
+ * substitution is allowed only with a due V5 finding and five right anchors. */
+export function noisyOpeningGap(reference: ReturnType<typeof pronunciationReference>, stable: readonly HeardSound[], dueWord?: number) {
+    const { phonemes: ref, positions: pos, vowelsAfter } = reference;
+    if (reference.vowelsOnly || ref.length < 8 || reference.wordCount < 3) return;
+    const heard = stable.filter(s => letter(s.id));
+    if (heard.length < 6 || (heard[0].id === ref[0] && dueWord === undefined)) return;
+    let result: number | undefined;
+    for (let start = 3; start <= Math.min(12,ref.length-5); start++) {
+        const word = pos[start], next = pos.indexOf(word+1);
+        if (pos[start-1] === word || (dueWord !== undefined && word !== dueWord) ||
+            next < start+2 || next+3 > ref.length) continue;
+        const size = Math.min(5, ref.length-next);
+        const right = ref.slice(next,next+size);
+        const joined = [...ref.slice(0,start),...right];
+        if (right.filter((id,n) => ref[start+n] !== id).length < 2 ||
+            ref.some((_,i) => joined.every((id,n) => ref[i+n] === id))) continue;
+        for (let offset=dueWord === undefined ? 1 : 0; offset <= Math.min(16,heard.length-joined.length); offset++) {
+            if (heard[offset].firstMs - heard[0].firstMs > 2400 || heard[offset].id !== ref[0] ||
+                !joined.every((id,n) => (heard[offset+n].confidence ?? 0) >= .9 && (n < start || heard[offset+n].id === id))) continue;
+            const differences = joined.filter((id,n) => heard[offset+n].id !== id).length;
+            if (differences && !(dueWord === word && size === 5 && differences === 1)) continue;
+            const intact = offset - (next - start);
+            if (intact >= 0 && ref.slice(0,next+size).filter((id,n) => heard[intact+n].id !== id).length <= 1) continue;
+            if (differences && ref.some((_,i) => joined.every((_,n) => ref[i+n] === heard[offset+n].id))) continue;
+            let pairs = 0;
+            for (let n=0; n<joined.length-1 && pairs<2; n++) {
+                const vowel = vowelsAfter[n < start ? n : next+n-start];
+                const token = heard[offset+n], following = stable[stable.indexOf(token)+1];
+                if (vowel && token.id === joined[n] && following?.id === vowel && (following.confidence ?? 0) >= .9) pairs++;
+            }
+            if (pairs !== 2) continue;
+            if (result !== undefined) return;
+            result = word;
+        }
+    }
+    return result;
 }
 
 /** Confirm a suspected omission only when the stable audio joins two known neighbouring words. */
@@ -251,10 +308,167 @@ function lcsLength(a: readonly number[], b: readonly number[]): number {
 }
 
 /**
+ * Prefer a unique, anchored omission over a hypothesis of multiple missing words,
+ * guarding against single-letter substitutions and clipped onsets while catching
+ * 2-word verse skips, multi-word skips, and hesitation-then-skip.
+ */
+export function wordOmission(
+    reference: ReturnType<typeof pronunciationReference>,
+    stable: readonly HeardSound[],
+    options: { allowClippedJoin?: boolean; strict?: boolean; afterRepair?: boolean } = {},
+): { word: number; incomplete: boolean } | undefined {
+    const { allowClippedJoin = true, strict = true, afterRepair = false } = options;
+    const ref = reference.phonemes;
+    const consonants = stable.filter(sound => letter(sound.id));
+    const common = Math.min(consonants.length, ref.length);
+    let first = -1;
+    let secondDiff = false;
+    for (let i = 0; i < common; i++) {
+        if (ref[i] !== consonants[i].id) {
+            if (first < 0) first = i;
+            else { secondDiff = true; break; }
+        }
+    }
+    if (first < 0 || !secondDiff) return undefined;
+
+    // A single dropped onset can shift the remaining consonants by 1. Allow only
+    // if that sound forms a 1-consonant word on its own or if the stream ends
+    // cleanly on the final word after skipping a multi-consonant penultimate word.
+    if (consonants.length < ref.length) {
+        let allShifted = true;
+        for (let i = first; i < consonants.length; i++) {
+            if (consonants[i].id !== ref[i + 1]) { allShifted = false; break; }
+        }
+        if (allShifted) {
+            const pos = reference.positions;
+            let start = first;
+            while (start > 0 && ref[start - 1] === ref[first]) start--;
+            let isSingleConsWord = false;
+            for (let i = start; i <= first; i++) {
+                if ((i === 0 || pos[i - 1] !== pos[i]) && pos[i] !== pos[i + 1]) {
+                    isSingleConsWord = true;
+                    break;
+                }
+            }
+            let skippedWordEnd = ref.length;
+            for (let i = first + 1; i < pos.length; i++) {
+                if (pos[i] > pos[first]) { skippedWordEnd = i; break; }
+            }
+            const missingTail = ref.length - consonants.length;
+            const remainingAfterSkipped = ref.length - skippedWordEnd;
+            let endsAsFinalWordAfterMultiConsSkip =
+                skippedWordEnd - first >= 3 &&
+                missingTail >= 2 &&
+                remainingAfterSkipped >= 2 &&
+                consonants.length - first === remainingAfterSkipped;
+            if (endsAsFinalWordAfterMultiConsSkip) {
+                for (let k = 0; k < remainingAfterSkipped; k++) {
+                    if (consonants[first + k].id !== ref[skippedWordEnd + k]) {
+                        endsAsFinalWordAfterMultiConsSkip = false;
+                        break;
+                    }
+                }
+            }
+            if (!isSingleConsWord && !endsAsFinalWordAfterMultiConsSkip) return undefined;
+        }
+    }
+
+    const gap = liveWordOmission(reference, stable, allowClippedJoin);
+    if (gap) return gap;
+
+    if (afterRepair && !reference.vowelsOnly) {
+        const second = reference.positions.indexOf(2);
+        if (second >= 3 && second + 5 < ref.length && reference.positions[second + 1] === 2 && reference.positions[second + 5] >= 3) {
+            const onset = consonants.slice(0, 6);
+            const suffix = ref.slice(second + 1, second + 6);
+            const matchesAt = (offset: number) =>
+                onset.length >= offset + 5
+                && suffix.filter((id, k) => id !== ref[k + offset]).length >= 3
+                && suffix.every((id, k) => onset[k + offset].id === id && (onset[k + offset].confidence ?? 0) >= 0.9);
+            const lost = matchesAt(0);
+            const changed = onset.length >= 6 && !ref.slice(0, second).includes(onset[0].id) && matchesAt(1);
+            if (lost !== changed) return { word: 1, incomplete: false };
+            // Match the native noisy-restart guard. Two plausible sounds
+            // from the missing word are enough to veto this fallback.
+            if (second >= 4 && second + 8 < ref.length && reference.positions[second + 8] >= 3) {
+                const anchor = ref.slice(second + 1, second + 9);
+                const skipped = ref.slice(0, second);
+                for (let offset = 2; offset <= 4 && consonants.length >= offset + 8; offset++) {
+                    const lead = consonants.slice(0, offset);
+                    if (lead.filter(s => skipped.includes(s.id)).length > 1 || lead[offset - 1].id === skipped[second - 1]) continue;
+                    if (anchor.filter((id, i) => ref[offset + i] !== id).length >= 5 &&
+                        anchor.every((id, i) => consonants[offset + i].id === id && (consonants[offset + i].confidence ?? 0) >= 0.94)) {
+                        return { word: 1, incomplete: false };
+                    }
+                }
+            }
+            // Require at least eight confident matches across two words
+            // when the same consonant is clipped twice after a repair.
+            const third = reference.positions.indexOf(3);
+            const start = consonants[0];
+            if (third - second >= 5 && third + 5 < ref.length && reference.positions[third + 5] === 3
+                && start && !ref.slice(0, second).includes(start.id) && start.id !== ref[second]
+                && (start.confidence ?? 0) >= 0.9 && consonants.length >= third - second + 4) {
+                for (let clipped = third + 1; clipped <= third + 5; clipped++) {
+                    if (ref[clipped] !== ref[third] && clipped !== third + 5) continue;
+                    const tail = [...ref.slice(second + 1, third), ...ref.slice(third + 1, third + 6).filter((_, i) => third + 1 + i !== clipped)];
+                    if (tail.filter((id, k) => id !== ref[k + 1]).length >= 5
+                        && tail.every((id, k) => consonants[k + 1].id === id && (consonants[k + 1].confidence ?? 0) >= 0.9)) {
+                        return { word: 1, incomplete: false };
+                    }
+                }
+            }
+        }
+    }
+
+    const result = strict ? strictMultiWordOmission(reference, stable) : undefined;
+    if (strict && !result && !afterRepair) {
+        const word = noisyOpeningGap(reference, stable);
+        if (word !== undefined) return {word, incomplete:false};
+    }
+    // A clipped opening article after a stop can leave the end of the
+    // first word clearly audible. Preserve a genuine skip of the whole word.
+    if (result?.word === 1 && result.incomplete && ref[0] === 2 && ref[1] === 24) {
+        const end = reference.positions.indexOf(2);
+        if (end >= 3 && reference.vowelsAfter[end-2] && reference.vowelsAfter[end-1]) {
+            const opening = stable.filter(s => s.id >= 2 && s.id <= 37).slice(0, 3);
+            const suffix = [reference.vowelsAfter[end-2], ref[end-1], reference.vowelsAfter[end-1]];
+            if (suffix.every((id, i) => opening[i]?.id === id && (opening[i].confidence ?? 0) >= .9)) return undefined;
+        }
+    }
+    return result;
+}
+
+/**
+ * Trailing-word omission at end-of-take silence (e.g. last verse of a Surah
+ * or stopped reading where no following verse arrives): catches when words
+ * 1...(N-1) were cleanly recited and the final word was completely omitted.
+ */
+export function omittedTrailingWordAtSilence(
+    reference: ReturnType<typeof pronunciationReference>,
+    sounds: readonly HeardSound[],
+): number | undefined {
+    if (reference.vowelsOnly || reference.wordCount < 2) return undefined;
+    const lastWordIdx = reference.positions.indexOf(reference.wordCount);
+    if (lastWordIdx < 3) return undefined;
+    const trailingLen = reference.phonemes.length - lastWordIdx;
+    if (trailingLen < 2) return undefined;
+    const heard = sounds.filter(sound => letter(sound.id));
+    const exactPrefix = heard.length === lastWordIdx
+        && reference.phonemes.slice(0, lastWordIdx).every((id, i) => heard[i].id === id);
+    const droppedWasl = !exactPrefix && reference.phonemes[0] === 2 && heard.length === lastWordIdx - 1
+        && reference.phonemes.slice(1, lastWordIdx).every((id, i) => heard[i].id === id);
+    if (!exactPrefix && !droppedWasl) return undefined;
+    const tail = heard.slice(-3);
+    const avg = tail.reduce((s, h) => s + (h.confidence ?? 0), 0) / tail.length;
+    if (!tail.every(h => (h.confidence ?? 0) >= 0.74) || avg < 0.80) return undefined;
+    return reference.wordCount;
+}
+
+/**
  * Strict omission detector for Maître Coranique mode:
  * catches skipped 1-consonant words (e.g. فِي / مَا / مِنْ), multi-word skips (2+ words in a row),
- * hesitation/partial-start skips (taking time, stuttering, pausing, or re-reading the previous word
- * before skipping), as well as omissions when human-mic confidence sits around 0.55-0.80.
+ * 2-word verse opening skips, hesitation/partial-start skips, and low-confidence human mic takes.
  */
 export function strictMultiWordOmission(
     reference: ReturnType<typeof pronunciationReference>,
@@ -263,13 +477,13 @@ export function strictMultiWordOmission(
     if (reference.vowelsOnly || reference.wordCount < 2) return undefined;
     const { phonemes, positions, wordCount } = reference;
     const heard = stable.filter(sound => letter(sound.id));
-    if (heard.length < 4) return undefined;
+    if (heard.length < 3) return undefined;
 
     const ok = (sound?: HeardSound, min = .82) => (sound?.confidence ?? 0) >= min;
-    const anchorMatchesAt = (anchor: readonly number[], at: number) => {
+    const anchorMatchesAt = (anchor: readonly number[], at: number, strictShort = false) => {
         if (at < 0 || at + anchor.length > heard.length) return false;
-        const minSingle = anchor.length >= 3 ? .55 : .78;
-        const minAvg = anchor.length >= 3 ? .68 : .84;
+        const minSingle = strictShort ? .90 : (anchor.length >= 3 ? .55 : .78);
+        const minAvg = strictShort ? .92 : (anchor.length >= 3 ? .68 : .84);
         let sum = 0;
         for (let k = 0; k < anchor.length; k++) {
             const s = heard[at + k];
@@ -291,20 +505,28 @@ export function strictMultiWordOmission(
         return phonemes.slice(s, e);
     };
     const isAmbiguousDuplicate = (w: number) => {
-        if (w >= wordCount) return false;
         const cur = wordCons(w);
-        const next = wordCons(w + 1);
-        return cur.length > 0 && cur.length === next.length && cur.every((id, k) => id === next[k]);
+        if (!cur.length) return false;
+        const next = w < wordCount ? wordCons(w + 1) : [];
+        const prev = w > 1 ? wordCons(w - 1) : [];
+        const same = (other: readonly number[]) => other.length === cur.length && cur.every((id, k) => id === other[k]);
+        return same(next) || same(prev);
     };
+    const alreadySpoken = (skipped: readonly number[], beforeJoin: number) =>
+        skipped.length >= 2 && beforeJoin >= skipped.length && anchorMatchesAt(skipped, beforeJoin - skipped.length);
 
     // Find earliest consonant mismatch
     const mismatch = heard.findIndex((sound, idx) => sound.id !== phonemes[idx]);
     if (mismatch < 0 || mismatch >= phonemes.length) return undefined;
 
-    // Pass 1: Direct aligned-prefix skip detection (including short 1-3 consonant hesitation offsets)
+    // Pass 1: Direct aligned-prefix skip detection.
+    // Prefer exact clean skips (!isHes, single-word, shift === 0) over hesitation/multi-word
+    // hypotheses so an earlier short word never steals blame from a cleanly skipped later word.
+    let bestPass1: { rank: number; word: number; incomplete: boolean } | undefined;
     for (let w = 1; w < wordCount; w++) {
         const startW = wordStart[w];
         if (startW < 0 || isAmbiguousDuplicate(w)) continue;
+        if (heard.length < 4 && !(startW === 0 && wordCount === 2)) continue;
 
         // Verify prefix before `startW` roughly matches what was heard (tolerant to ±1 prefix shift, e.g. dropped opening hamzat-al-wasl)
         let bestShift = 0;
@@ -326,22 +548,30 @@ export function strictMultiWordOmission(
         }
 
         const skippedWordCons = wordCons(w);
+        if (startW + skippedWordCons.length <= mismatch) continue;
 
         // Try landing at any later word `targetW` (w+1 for 1-consonant / relaxed skip, w+2.. for multi-word skip)
         for (let targetW = w + 1; targetW <= wordCount; targetW++) {
             const targetStart = wordStart[targetW];
             if (targetStart < 0) continue;
             const remainingExpected = phonemes.length - targetStart;
-            const anchorLen = Math.min(remainingExpected, targetW === wordCount && remainingExpected >= 2 ? remainingExpected : 3);
+            let anchorLen = Math.min(remainingExpected, targetW === wordCount && remainingExpected >= 2 ? remainingExpected : 3);
             if (anchorLen < 2) continue;
+            if (heard.length < 4 && anchorLen < 3) continue;
+            while (
+                anchorLen < Math.min(remainingExpected, 6) &&
+                phonemes.slice(targetStart, targetStart + anchorLen).filter((id, k) => id !== phonemes[startW + k]).length < 2
+            ) {
+                anchorLen++;
+            }
 
             // Anchor gap right after the matched prefix (startW + bestShift),
-            // +1 for an articulated hamzat-al-wasl, and +1..+3 when the learner hesitates
-            // on the word (uttering 1-3 partial/stumbled consonants) before skipping it.
+            // +1 for an articulated hamzat-al-wasl, and +1..+2 when the learner hesitates
+            // on the word before skipping it.
             const baseGap = startW + bestShift;
             const hasExtraWasl = heard[baseGap]?.id === 2 && phonemes[startW] !== 2;
             const skippedSpan = targetStart - startW;
-            const maxHesitation = Math.min(3, Math.max(0, skippedSpan - 1));
+            const maxHesitation = Math.min(2, Math.max(0, skippedSpan - 1));
             const gapCandidates: number[] = [];
             const pushGap = (g: number) => {
                 if (g >= 0 && !gapCandidates.includes(g)) gapCandidates.push(g);
@@ -358,31 +588,49 @@ export function strictMultiWordOmission(
             const unskipped = phonemes.slice(startW, startW + anchorLen);
             const diffs = anchor.filter((id, k) => id !== unskipped[k]).length;
             if (diffs < Math.min(2, anchorLen)) continue;
+            if (heard.length < 4 && (diffs < 2 || skippedWordCons.length < 3)) continue;
 
             for (const gapAt of gapCandidates) {
                 if (gapAt < 0 || gapAt + anchorLen > heard.length) continue;
                 const isHesitation = gapAt > baseGap && !(hasExtraWasl && gapAt === baseGap + 1);
-                if (!isHesitation && gapAt > mismatch + 1 && bestShift === 0 && !hasExtraWasl) continue;
+                if (heard.length < 4 && isHesitation) continue;
+                if (!isHesitation && gapAt > mismatch + 1 && bestShift === 0 && !hasExtraWasl) {
+                    const leftOk = gapAt === startW && startW >= 3 && mismatch < startW - 2
+                        && anchorMatchesAt(phonemes.slice(startW - 3, startW), gapAt - 3)
+                        && remainingExpected >= 4
+                        && anchorMatchesAt(phonemes.slice(targetStart, targetStart + 4), gapAt);
+                    if (!leftOk) continue;
+                }
 
                 if (isHesitation) {
-                    const betweenIds = heard.slice(baseGap, gapAt).map(s => s.id);
+                    if (alreadySpoken(skippedWordCons, gapAt)) continue;
+                    const betweenSounds = heard.slice(baseGap, gapAt);
+                    const betweenIds = betweenSounds.map(s => s.id);
                     const matchedSkipped = lcsLength(betweenIds, skippedWordCons);
                     const gapMs = gapAt > 0 ? heard[gapAt].firstMs - heard[gapAt - 1].lastMs : 0;
+                    const spokenSpanMs = (betweenSounds.at(-1)?.lastMs ?? 0) - (betweenSounds[0]?.firstMs ?? 0);
                     // Mispronunciation guard: if the user actually spoke consonants occupying this word's slot
                     // (even with 1-2 mispronounced letters!), NEVER convert a pronunciation mistake into "Mot oublié"!
-                    if (skippedWordCons.length >= 2 && betweenIds.length >= skippedWordCons.length - 1) continue;
+                    if (betweenIds.length >= Math.max(2, skippedWordCons.length - 1)) continue;
+                    if (spokenSpanMs >= 240 && betweenIds.length >= 1) continue;
                     if (matchedSkipped >= Math.ceil(skippedWordCons.length * 0.5)) continue;
                     if (skippedWordCons.length === 2 && matchedSkipped >= 1 && gapMs < 380) continue;
                     // For a short 2-consonant anchor at verse end, require a real hesitation gap (>= 260ms)
                     if (anchorLen < 3 && gapMs < 260) continue;
                 }
 
-                if (anchorMatchesAt(anchor, gapAt)) {
-                    return { word: w, incomplete: isHesitation };
+                if (anchorMatchesAt(anchor, gapAt, heard.length < 4)) {
+                    const rank = isHesitation ? 3 : (bestShift !== 0 ? 2 : (targetW > w + 1 ? 1 : 0));
+                    if (rank === 0) return { word: w, incomplete: false };
+                    if (!bestPass1 || rank < bestPass1.rank) {
+                        bestPass1 = { rank, word: w, incomplete: isHesitation };
+                    }
                 }
             }
         }
     }
+    if (bestPass1) return { word: bestPass1.word, incomplete: bestPass1.incomplete };
+    if (heard.length < 4) return undefined;
 
     // Pass 2: Pause / hesitation-recovery skip detection.
     // Catches skipping a word after taking a long pause (>= 350ms), re-reading the preceding word,
@@ -479,6 +727,91 @@ export function strictMultiWordOmission(
                 if (!isOmitted) continue;
 
                 return { word: w, incomplete: between.length > 0 };
+            }
+        }
+    }
+
+    // Pass 3: Drift-tolerant local-anchor omission detection for real human microphones.
+    // On long verses, an earlier minor glitch or dropped hamza can shift the global index
+    // by ±2..±6. Requiring leftAnchor (last 2-3 consonants before w) to touch rightAnchor
+    // (first 3-4 consonants of targetW > w) with ZERO consonants in between guarantees
+    // zero false positives on mispronounced words while catching real skips at 0.72-0.88 conf.
+    if (heard.length >= 5) {
+        const localMatch = (seq: readonly number[], at: number, minSingle = 0.65, minAvg = 0.78) => {
+            if (at < 0 || at + seq.length > heard.length || !seq.length) return false;
+            let sum = 0;
+            for (let k = 0; k < seq.length; k++) {
+                const c = heard[at + k].confidence ?? 0;
+                if (heard[at + k].id !== seq[k] || c < minSingle) return false;
+                sum += c;
+            }
+            return sum / seq.length >= minAvg;
+        };
+        for (let w = 2; w < wordCount; w++) {
+            const startW = wordStart[w];
+            if (startW < 2 || isAmbiguousDuplicate(w)) continue;
+            const skippedWordCons = wordCons(w);
+            if (!skippedWordCons.length || startW + skippedWordCons.length <= mismatch) continue;
+            const leftLen = Math.min(3, startW);
+            const leftAnchor = phonemes.slice(startW - leftLen, startW);
+            for (let targetW = w + 1; targetW <= Math.min(wordCount, w + 3); targetW++) {
+                const targetStart = wordStart[targetW];
+                if (targetStart < 0) continue;
+                if (skippedWordCons.length === 1 && (phonemes[startW] === phonemes[startW - 1] || phonemes[startW] === phonemes[targetStart])) {
+                    continue;
+                }
+                const rem = phonemes.length - targetStart;
+                const rightLen = Math.min(rem, targetW > w + 1 ? 4 : 3);
+                if (rightLen < 3 && !(targetW === wordCount && rem === 2 && leftLen === 3)) continue;
+                const rightAnchor = phonemes.slice(targetStart, targetStart + rightLen);
+                const unskipped = phonemes.slice(startW, startW + rightLen);
+                if (rightAnchor.filter((id, k) => id !== unskipped[k]).length < Math.min(2, rightAnchor.length)) continue;
+                const joined = [...leftAnchor, ...rightAnchor];
+                let occursIntact = false;
+                for (let idx = 0; idx + joined.length <= phonemes.length; idx++) {
+                    if (joined.every((id, k) => phonemes[idx + k] === id)) { occursIntact = true; break; }
+                }
+                if (occursIntact) continue;
+                const lo = Math.max(leftLen, startW - 6);
+                const hi = Math.min(heard.length - rightLen, startW + 6);
+                for (let join = lo; join <= hi; join++) {
+                    if (!localMatch(leftAnchor, join - leftLen)) continue;
+                    const rightMinSingle = rightLen < 3 ? 0.82 : 0.65;
+                    const rightMinAvg = rightLen < 3 ? 0.86 : 0.78;
+                    if (!localMatch(rightAnchor, join, rightMinSingle, rightMinAvg)) continue;
+                    if (alreadySpoken(skippedWordCons, join)) continue;
+                    if (skippedWordCons.length >= 2 && localMatch(skippedWordCons, join, 0.65, 0.75)) continue;
+                    return { word: w, incomplete: false };
+                }
+            }
+        }
+    }
+
+    // A clipped earlier consonant can hide a one-consonant particle.
+    // Require two complete vocalized sounds and a unique four-consonant continuation.
+    if (heard.length >= 6) {
+        const vowels = reference.vowelsAfter;
+        for (let w = 2; w < wordCount; w++) {
+            const start = wordStart[w];
+            if (start < 3 || wordStart[w+1] !== start+1 || start+4 >= phonemes.length
+                || vowels[start] < 34 || vowels[start] > 36 || !vowels[start-2] || !vowels[start-1]
+                || phonemes[start] === phonemes[start-1] || phonemes[start] === phonemes[start+1]) continue;
+            const joined = [phonemes[start-2], vowels[start-2], phonemes[start-1], vowels[start-1], phonemes[start+1]];
+            const anchor = [...phonemes.slice(start-2, start), ...phonemes.slice(start+1, start+5)];
+            if (phonemes.some((_, i) => anchor.every((id, k) => phonemes[i+k] === id))) continue;
+            for (let at = Math.max(0, start-4); at <= start+8 && at + anchor.length <= heard.length; at++) {
+                // A noisy start can push the join right. Recover the opening
+                // first, tolerating at most a clipped initial consonant.
+                if (at > start && (start < 5 || ![0, 1].some(clipped => {
+                    const begin = at - (start - 2) + clipped;
+                    return heard[begin].firstMs - heard[0].firstMs <= 2000 &&
+                        phonemes.slice(clipped, start - 2).every((id, n) =>
+                            heard[begin+n].id === id && ok(heard[begin+n], .9));
+                }))) continue;
+                if (!anchor.every((id, k) => heard[at+k].id === id && ok(heard[at+k], .9))) continue;
+                const i = stable.indexOf(heard[at]);
+                if (i >= 0 && joined.every((id, k) => stable[i+k]?.id === id && ok(stable[i+k], .9))
+                    && stable[i+4].firstMs - stable[i+3].lastMs <= 220) return { word: w, incomplete: false };
             }
         }
     }
@@ -691,7 +1024,7 @@ export function liveVowelWindows(sites: Site[], stable: HeardSound[], alreadyChe
         const before=stable[left.i-1], after=stable[right.i+1];
         const start=Math.max(0,left.sound.firstMs-120,before ? (before.lastMs+left.sound.firstMs)/2-55 : 0);
         const end=Math.min(right.sound.lastMs+80,after ? (right.sound.lastMs+after.firstMs)/2+36 : Infinity);
-        candidates.push({ target, start, end, units:sites.slice(previous.i,next.i+1).map(site=>site.id) });
+        candidates.push({ target, start, end, anchorMs:left.sound.lastMs, units:sites.slice(previous.i,next.i+1).map(site=>site.id) });
     }
     return candidates;
 }
@@ -713,6 +1046,37 @@ export function createLivePronunciation(sites: Site[], omit?: number, acoustics 
             return { kind:isLetter?'letter':'haraka', check:isLetter?'cons_sub':'vowel_sub', unit:expected.unit,
                 word:expected.word, expected:expected.id, heard:heard.id, experimental:false,
                 fromMs: heard.firstMs, toMs: heard.lastMs };
+        }
+        // A clipped opening may destabilise the next onset. Compare the
+        // contiguous anchors of competing edits before choosing a letter.
+        const refCons = sites.filter(site => letter(site.id));
+        const heardCons = settled.filter(sound => letter(sound.id));
+        if (heardCons.length >= 6 && refCons[0]?.id !== heardCons[0].id) {
+            const map = alignPronunciationPrefix(refCons, heardCons);
+            if (map && map[0] === 1) {
+                const flank = (i: number, step: number) => {
+                    let n = 0;
+                    while (n < 4) {
+                        const k = i + step * (n + 1), j = map[i] + step * (n + 1);
+                        if (!heardCons[k] || !refCons[j] || map[k] !== j || heardCons[k].id !== refCons[j].id ||
+                            (heardCons[k].confidence ?? 0) < .9 ||
+                            Math.abs(heardCons[k].firstMs - heardCons[k-step].firstMs) > 700) break;
+                        n++;
+                    }
+                    return n;
+                };
+                const [a, b] = heardCons.map((_, i) => i).filter(i => {
+                    const target = refCons[map[i]];
+                    return target && target.id !== heardCons[i].id && target.word >= minimumWord &&
+                        target.unit !== omit && (heardCons[i].confidence ?? 0) >= .9;
+                });
+                if (b !== undefined && refCons[map[a]].word === refCons[map[b]].word && map[a] > 0 &&
+                    refCons[map[a]-1].word !== refCons[map[a]].word && map[b]-map[a] === b-a && b > a+1 &&
+                    flank(b,-1) >= 1 && flank(b,1) >= 3 && flank(b,-1)+flank(b,1) > flank(a,-1)+flank(a,1)) {
+                    const finding = signal(refCons[map[b]],heardCons[b]);
+                    if (finding) return finding;
+                }
+            }
         }
         for(let i=first;i<settled.length;i++){
             for(let length=1;length<=3;length++){
@@ -783,8 +1147,6 @@ export function createLivePronunciation(sites: Site[], omit?: number, acoustics 
         }
         // Catch whole-word / multi-consonant substitutions (e.g. reciting a wrong word mid-verse)
         // anchored by confirmed consonants before and after the substituted word (tolerant to ±2 prefix shift).
-        const refCons = sites.filter(site => letter(site.id));
-        const heardCons = settled.filter(sound => letter(sound.id));
         if (refCons.length >= 4 && heardCons.length >= 4) {
             const wordsInRef = [...new Set(refCons.map(s => s.word))];
             for (const w of wordsInRef) {

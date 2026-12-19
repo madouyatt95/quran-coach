@@ -66,3 +66,16 @@ it('does not present a phoneme id as a madd measurement', () => {
     const measured = {...finding,check:'madd',counts:[4,6],heard:2} as const;
     expect(detailedFindingExplanation(measured,'','fr')).toContain('2 temps estimés sur « ق ». Vise 4 ou 6 temps');
 });
+
+it('labels deleted consonants as Absente and targets the exact letter+madd glyph on long_to_short', () => {
+    const map: Record<number, string> = { 2: 'ء', 26: 'ن', 31: 'a', 34: 'aa' };
+    const delSites = pronunciationSites([2, 31], 1);
+    const del = describeFinding({ kind: 'letter', check: 'cons_del', unit: 0, word: 1, experimental: false, expected: 2 }, delSites, id => map[id] ?? null);
+    expect(del.targetGlyph).toBe('ء');
+    expect(del.observedGlyph).toBe('Absente');
+
+    const maddSites = pronunciationSites([26, 34], 1);
+    const madd = describeFinding({ kind: 'madd', check: 'long_to_short', unit: 1, word: 1, experimental: false, expected: 34, heard: 31 }, maddSites, id => map[id] ?? null);
+    expect(madd.targetGlyph).toBe('نَا');
+    expect(madd.observedGlyph).toBe('نَ');
+});

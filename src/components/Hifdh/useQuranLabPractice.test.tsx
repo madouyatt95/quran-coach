@@ -48,14 +48,16 @@ let currentAyah: number;
 let root: Root;
 let host: HTMLDivElement;
 
-function Coach({ timingRules }: { timingRules?: TajwidCoachOptions }) {
+const recall = { heard: vi.fn(), rewind: vi.fn() };
+function Coach({ timingRules, hifdh, end = 2 }: { timingRules?: TajwidCoachOptions; hifdh?: boolean; end?: number }) {
     const [ayah, setAyah] = useState(1);
     currentAyah = ayah;
     practice = useQuranLabPractice({
         surah: 112, ayah, words: words[ayah - 1], printedWordCount: words[ayah - 1].length,
         timingRules,
-        passage: { end: 2, verseWords: verse => words[verse - 1], onVerse: setAyah },
-        omissions: 'normal',
+        passage: { end, verseWords: verse => words[verse - 1], onVerse: setAyah },
+        omissions: hifdh ? 'strict' : 'normal',
+        recall: hifdh ? recall : undefined,
     });
     return null;
 }
@@ -110,6 +112,101 @@ afterEach(async () => {
 const firstVerse = references[0].units.filter(unit => unit !== 1);
 const nextVerse = references[1].units.filter(unit => unit !== 1);
 const omittedLastWord = () => packet([...firstVerse.slice(0,-5), ...nextVerse]);
+
+describe('Révision du Hifdh', () => {
+    async function startReview(word = 1, end = 2) {
+        await act(async () => { await practice.cancel(); });
+        await act(async () => { root.render(<Coach hifdh end={end}/>); });
+        recall.heard.mockClear();
+        recall.rewind.mockClear();
+        await act(async () => { await practice.start({ printedWord: word }); });
+    }
+
+    it('blocks on a missing word, rejects a different word and resumes only after a fresh correct repeat', async () => {
+        await startReview();
+        const omission = packet([...firstVerse.slice(0, 3), ...firstVerse.slice(7)]);
+        await act(async () => captures[1].chunk(packet(firstVerse.slice(0, 3))));
+        await act(async () => captures[1].chunk(omission));
+        expect(practice.status).toBe('correction');
+        expect(practice.correction?.finding).toMatchObject({ kind: 'word', word: 2 });
+        expect(recall.rewind).toHaveBeenCalledWith(1, 2, true);
+        expect(recall.heard.mock.calls).toEqual([[1, 1, 1, true]]);
+        await act(async () => { await practice.start({ fromWord: 2, repeat: practice.correction!.finding }); });
+        const wrong = { ...packet(firstVerse.slice(-5)), endMs: 2000 };
+        captures[2].finalChunk = wrong;
+        await act(async () => captures[2].chunk(wrong));
+        expect(practice.status).toBe('correction');
+        expect(practice.correction?.finding).toMatchObject({ kind: 'word', word: 2 });
+        expect(practice.acceptedWord).toBeNull();
+        await act(async () => { await practice.start({ fromWord: 2, repeat: practice.correction!.finding }); });
+        await act(async () => captures[3].chunk({ ...packet(firstVerse.slice(3, 7)), endMs: 940 }));
+        expect(practice.acceptedWord).toEqual({ verse: 1, word: 2 });
+        expect(recall.heard).toHaveBeenLastCalledWith(1, 2, 2, true);
+        expect(practice.word).toBe(3);
+        expect(currentAyah).toBe(1);
+        await act(async () => captures[3].chunk(packet([...firstVerse.slice(3), ...nextVerse])));
+        expect(practice.correction).toBeNull();
+        expect(currentAyah).toBe(2);
+    });
+
+    it('interrupts again when the next omission occurs in the same take after a repair', async () => {
+        await startReview();
+        await act(async () => captures[1].chunk(packet([...firstVerse.slice(0, 7), ...firstVerse.slice(-5)])));
+        expect(practice.correction?.finding).toMatchObject({ kind: 'word', word: 3 });
+        await act(async () => { await practice.start({ fromWord: 3, repeat: practice.correction!.finding }); });
+        const repaired = [2,31,24,34,27,33];
+        await act(async () => captures[2].chunk({ ...packet(repaired), endMs: 1080 }));
+        await act(async () => captures[2].chunk(packet([...repaired, ...nextVerse.slice(2)])));
+        expect(currentAyah).toBe(1);
+        expect(practice.acceptedWord).toEqual({ verse: 1, word: 3 });
+        expect(practice.correction?.finding).toMatchObject({ kind: 'word', word: 4 });
+        expect(recall.rewind.mock.calls).toEqual([[1, 3, true], [1, 4, true]]);
+    });
+
+    it('does not silently leave a missing last word behind at a verse boundary', async () => {
+        await startReview();
+        await act(async () => captures[1].chunk(omittedLastWord()));
+        expect(currentAyah).toBe(1);
+        expect(practice.correction?.finding).toMatchObject({ kind: 'word', word: 4 });
+        await act(async () => { await practice.start({ fromWord: 4, repeat: practice.correction!.finding }); });
+        await act(async () => captures[2].chunk({ ...packet(firstVerse.slice(-5)), endMs: 1150 }));
+        expect(currentAyah).toBe(2);
+        expect(practice.word).toBe(1);
+        expect(recall.heard).toHaveBeenLastCalledWith(1, 4, 4, true);
+    });
+
+    it('does not reveal tentative words, earlier words at a selected start or interrupt for a vowel alone', async () => {
+        await startReview(2);
+        const sample = packet([27,32,28,31,24,34,27,33]);
+        await act(async () => captures[1].chunk({ ...sample, settled: 0 }));
+        expect(recall.heard).not.toHaveBeenCalled();
+        await act(async () => captures[1].chunk(sample));
+        expect(recall.heard.mock.calls).toEqual([[1, 2, 3, true]]);
+        expect(practice.correction).toBeNull();
+    });
+
+    it('waits for the corrected opening word and ignores packets from the canceled microphone', async () => {
+        await startReview();
+        await act(async () => captures[1].chunk(packet(firstVerse.slice(3))));
+        expect(practice.correction?.finding).toMatchObject({ kind: 'word', word: 1 });
+        await act(async () => { await practice.start({ fromWord: 1, repeat: practice.correction!.finding }); });
+        await act(async () => captures[1].chunk(packet([...firstVerse, ...nextVerse])));
+        expect(practice.correction?.finding).toMatchObject({ kind: 'word', word: 1 });
+        expect(recall.heard).not.toHaveBeenCalled();
+        await act(async () => captures[2].chunk({ ...packet(firstVerse.slice(0, 3)), endMs: 920 }));
+        expect(practice.acceptedWord).toEqual({ verse: 1, word: 1 });
+        expect(practice.word).toBe(2);
+    });
+
+    it('completes a one-verse selection without starting the next verse', async () => {
+        await startReview(1, 1);
+        captures[1].finalChunk = packet(firstVerse);
+        await act(async () => captures[1].event({ type:'ended', reason:'silence' }));
+        expect(practice.passageComplete).toBe(true);
+        expect(currentAyah).toBe(1);
+        expect(recall.heard.mock.calls).toEqual([[1, 1, 4, true]]);
+    });
+});
 
 describe('corrections in a continuous Quran Lab take', () => {
     it('starts on the next word when the learner dismisses an erroneous signal', async () => {
@@ -327,6 +424,35 @@ describe('corrections in a continuous Quran Lab take', () => {
         await act(async () => captures[2].chunk({...packet([27,33,28,31]),endMs:870}));
         expect(practice.acceptedWord).toEqual({verse:1,word:2});
         expect(practice.correction).toBeNull();
+    });
+
+    it('updates advice after a new consonant is heard, then accepts only a fresh correct take', async () => {
+        await act(async () => captures[0].chunk(packet([22,33,24,15,33,28,31,24,34,27,33,2,31,7,31,9])));
+        const first=practice.correction?.finding;
+        expect(first).toMatchObject({kind:'letter',word:2,expected:27,heard:15});
+        await act(async () => { await practice.start({ fromWord:2, repeat:first, repeatAttempt:1 }); });
+        await act(async () => captures[1].chunk({...packet([16,33,28,31]),endMs:900}));
+        expect(practice.correction).toMatchObject({ finding:{kind:'letter',word:2,expected:27,heard:16}, prompt:'listen',attempt:0 });
+        const fresh=practice.correction!.finding;
+        await act(async () => { await practice.start({ fromWord:2, repeat:fresh }); });
+        await act(async () => captures[2].chunk({...packet([16,33,28,31]),endMs:900}));
+        expect(practice.correction).toMatchObject({prompt:'repeat',attempt:1});
+        await act(async () => { await practice.start({ fromWord:2, repeat:fresh,repeatAttempt:1 }); });
+        await act(async () => captures[3].chunk({...packet([27,33,28,31]),endMs:900}));
+        expect(practice).toMatchObject({correction:null,word:3,resumedAt:3,acceptedWord:{verse:1,word:2}});
+        await act(async () => captures[2].chunk({...packet([16,33,28,31]),endMs:940}));
+        expect(practice).toMatchObject({correction:null,word:3});
+    });
+
+    it('does not validate another occurrence of the target sound during an uncertain repair', async () => {
+        await act(async () => captures[0].chunk(packet([22,33,24,27,32,28,31,24,34,27,33])));
+        const first = practice.correction!.finding;
+        await act(async () => { await practice.start({fromWord:2, repeat:first, repeatAttempt:1}); });
+        captures[1].finalChunk = packet([27,33,28,31]);
+        captures[1].finalChunk.sounds[1].confidence = .2;
+        await act(async () => captures[1].event({type:'ended',reason:'silence'}));
+        expect(practice.correction).toMatchObject({prompt:'unclear',attempt:1});
+        expect(practice.acceptedWord).toBeNull();
     });
 
     it('rechecks the qalqala before advancing in pronunciation-only mode', async () => {

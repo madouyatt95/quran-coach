@@ -6,7 +6,7 @@ import type { PracticeFinding } from './pronunciationFeedback';
 import type { TajwidCoachOptions } from './pronunciationTiming';
 
 type Practice = ReturnType<typeof useQuranLabPractice>;
-export type CoachExample = 'word' | 'context' | 'compare';
+export type CoachExample = 'word' | 'context' | 'compare' | 'learner' | 'reference';
 const labels = {
     cons_sub: 'Lettre incorrecte',
     cons_del: 'Lettre manquante',
@@ -30,7 +30,7 @@ export function coachTargetWord({surah,ayah,words,matchesPrint,finding}:{
 
 export function usePronunciationControls({ practice, enabled, startWord, finding, playModel, stopModel, primeModel, onWord }: {
     practice: Practice; enabled: boolean; startWord: number; finding?: PracticeFinding;
-    playModel: (finding?: PracticeFinding, example?: CoachExample, isRetry?: boolean, unclear?: boolean) => Promise<boolean | undefined>;
+    playModel: (finding?: PracticeFinding, example?: CoachExample, isRetry?: boolean, unclear?: boolean, attempt?: number, clipUrl?: string) => Promise<boolean | undefined>;
     stopModel: () => void; primeModel: () => void; onWord: (index: number) => void;
 }) {
     const [silentModel, setSilentModel] = useState<PracticeFinding | null>(null);
@@ -43,7 +43,7 @@ export function usePronunciationControls({ practice, enabled, startWord, finding
         void practice.start(options);
     }
     function begin() {
-        if (finding) start({ fromWord: finding.word, repeat: practice.correction?.finding, repeatClipUrl: practice.correction?.clipUrl });
+        if (finding) start({ fromWord: finding.word, repeat: practice.correction?.finding, repeatClipUrl: practice.correction?.clipUrl, repeatAttempt: practice.correction?.attempt ?? 0 });
         else if (['done','error'].includes(practice.status) && practice.resumedAt > 1) start({ fromWord: practice.resumedAt });
         else start({ printedWord: startWord });
     }
@@ -51,16 +51,20 @@ export function usePronunciationControls({ practice, enabled, startWord, finding
     actions.current = { playModel,start };
     const correction=enabled && practice.status==='correction' && practice.correction;
     useEffect(() => {
-        if (!correction || correction.prompt==='wait' || document.hidden) return;
+        if (!correction || document.hidden) {
+            example.current = undefined;
+            return;
+        }
+        if (correction.prompt === 'wait') return;
         let current=true;
-        const { finding, holdAfterModel, prompt }=correction;
+        const { finding, holdAfterModel, prompt, attempt = 0, clipUrl }=correction;
         const isRetry = prompt === 'repeat' || prompt === 'unclear';
         const scope=example.current ?? 'word';
         example.current=undefined;
-        void actions.current.playModel(finding, scope, isRetry, prompt === 'unclear').then(played=>{
+        void actions.current.playModel(finding, scope, isRetry, prompt === 'unclear', attempt, clipUrl).then(played=>{
             if (!current || document.hidden) return;
             if (!played) setSilentModel(finding);
-            if (!holdAfterModel) actions.current.start({fromWord:finding.word,repeat:finding,repeatClipUrl:correction.clipUrl,repeatPrompt:prompt==='unclear'?'unclear':undefined});
+            if (!holdAfterModel) actions.current.start({fromWord:finding.word,repeat:finding,repeatClipUrl:clipUrl,repeatAttempt:attempt,repeatPrompt:prompt==='unclear'?'unclear':undefined});
         });
         return ()=>{current=false;};
     },[correction]);

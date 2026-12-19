@@ -12,6 +12,17 @@ const sounds = (ids: number[], confidence = .99): HeardSound[] => ids.map((id, i
 }));
 
 describe('isolated word repetition', () => {
+    it('can isolate the entire missing word after a detached utterance but not a weak or changed vowel', () => {
+        const practice = wordPractice(pronunciationSites([24,34],1), {kind:'word',word:1}, 'لَا')!;
+        function retry(gap: number, last=34, score=.99) {
+            const take = sounds([32,13,32,4,31,4,3,24,24,last]);
+            for (const phone of take.slice(8)) { phone.firstMs+=gap; phone.lastMs+=gap; }
+            take[9].confidence=score;
+            return matchRepeatedWord(practice,take,1,true);
+        }
+        expect(retry(480)).toMatchObject({status:'matched',first:8,consumed:10});
+        for (const result of [retry(40), retry(480,35), retry(480,34,.60)]) expect(result.status).not.toBe('matched');
+    });
     it('reassesses the same word after an omission, a wrong vowel and a prolonged vowel', () => {
         const word = pronunciationSites([22,33,24],1);
         const mistake = changedVowelOnRepeat(word,sounds([22,31,24]),{kind:'word'})!;

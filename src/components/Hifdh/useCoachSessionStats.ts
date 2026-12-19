@@ -160,6 +160,23 @@ export function useCoachSessionStats() {
         }
     }, []);
 
+    const rewindReview = useCallback((surah: number, ayah: number, word: number) => {
+        const cur = activeRef.current;
+        if (!cur || cur.mode !== 'hifdh') return;
+        for (const key of cur.readWords) {
+            const [s, a, w] = key.split(':').map(Number);
+            if (s === surah && (a > ayah || (a === ayah && w > word))) cur.readWords.delete(key);
+        }
+        for (const key of cur.verses) {
+            const [s, a] = key.split(':').map(Number);
+            if (s === surah && a > ayah) {
+                cur.verses.delete(key);
+                delete cur.wordCounts[key];
+            }
+        }
+        cur.endAyah = ayah;
+    }, []);
+
     const recordMistake = useCallback((
         surah: number,
         ayah: number,
@@ -329,6 +346,7 @@ export function useCoachSessionStats() {
         hasActiveSession: () => activeRef.current !== null,
         beginSession,
         recordWordProgress,
+        rewindReview,
         recordMistake,
         attachMistakeClip,
         markWordCorrected,

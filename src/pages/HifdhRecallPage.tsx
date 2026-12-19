@@ -40,6 +40,7 @@ import {
     BarChart3,
     ChevronLeft,
     ChevronRight,
+    History,
     BookOpen,
     Bookmark,
     Headphones,
@@ -60,7 +61,7 @@ import {
 } from 'lucide-react';
 import { Pupitre, PupitreBottom, PupitreTop } from '../components/Pupitre/Pupitre';
 import { useRecallListener } from '../components/Hifdh/useRecallListener';
-import { applyEvidence, emptyEvidence } from '../components/Hifdh/recallEvidence';
+import { applyEvidence, emptyEvidence, isRecallGap, pendingRecallGap, reviewRetryVerdict, rewindRecall } from '../components/Hifdh/recallEvidence';
 import { nextRecallPrompt, reachedRecallEnd } from '../components/Hifdh/recallCourse';
 import { useHifdhJourneyStore } from '../stores/hifdhJourneyStore';
 import { useSRSStore } from '../stores/srsStore';
@@ -393,12 +394,46 @@ function Recall({
         return () => abort.abort();
     }, [chapter, retry]);
 
+    const pendingRepair = useRef<string | null>(null);
+    const [unverifiedRepair, setUnverifiedRepair] = useState<string | null>(null);
+    // mic.stop() can emit the final checker events before React renders the
+    // review. Read them synchronously before closing an automatic session.
+    const finalReviewEvidence = useRef(emptyEvidence());
     const voice = useRecallListener(event => {
-        setEvidence(prev => applyEvidence(prev, event, chapter.id, from, to, verses));
+        const target = pendingRepair.current;
+        if (fallbackReview && target && event.type === 'position') {
+            if (event.observed[0]?.word.surah !== chapter.id || settling.current) return;
+            const [a, t] = target.split(':').map(Number);
+            const verdict = reviewRetryVerdict(target, event, verses[a - 1].length);
+            if (verdict === 'waiting') return;
+            if (verdict === 'missed') {
+                setUnverifiedRepair(target);
+                return;
+            }
+            pendingRepair.current = null;
+            setUnverifiedRepair(null);
+            const word = printedRecallWord(chapter.id + ':' + a, t);
+            const last = event.observed[0].span.end;
+            const end = last.ayah === a ? last.word : verses[a - 1].length;
+            sessionStats.recordWordProgress(chapter.id, a, printedRecallWord(chapter.id + ':' + a, end), word);
+            sessionStats.markWordCorrected(chapter.id, a, word);
+            setEvidence(prev => {
+                const heard = new Set(prev.heard);
+                for (let i = t; i <= end; i++) heard.add(a + ':' + i);
+                return { ...prev, heard };
+            });
+        }
+        if (fallbackReview && settling.current && event.type === 'checker') {
+            finalReviewEvidence.current = applyEvidence(finalReviewEvidence.current, event, chapter.id, from, to, verses, true);
+        }
+        setEvidence(prev => applyEvidence(prev, event, chapter.id, from, to, verses, fallbackReview));
         const loc = event.type === 'position' && event.state === 'locked' && event.observed[0]?.word;
         if (loc && loc.surah === chapter.id && loc.ayah >= from && loc.ayah <= to && verses[loc.ayah - 1]?.[loc.word - 1]) {
             setAyah(loc.ayah);
-            sessionStats.recordWordProgress(chapter.id, loc.ayah, loc.word);
+            if (mode === 'reveal') {
+                const word = printedRecallWord(chapter.id + ':' + loc.ayah, loc.word);
+                sessionStats.recordWordProgress(chapter.id, loc.ayah, word, word);
+            } else sessionStats.recordWordProgress(chapter.id, loc.ayah, loc.word);
         }
         const end = endOfTake.current;
         if (reachedRecallEnd(event, chapter.id, end, verses[end - 1]?.length ?? 0)) {
@@ -411,11 +446,12 @@ function Recall({
     const pronunciation = qlMode !== null;
     const isTeacherMode = qlMode === 'teacher';
     const isExamMode = qlMode === 'exam';
-    const isTrackOnly = qlMode === 'track' || qlMode === 'hifdh';
+    const isHifdh = qlMode === 'hifdh';
+    const interrupts = isTeacherMode || isHifdh;
     const historySessionsCount = useCoachHistoryStore(s => s.sessions.length);
     const words = verses[ayah - 1] || [];
     const printedCount = mushafWordCount(chapter.id, ayah);
-    const passageEnd = pronunciation ? chapter.count : to;
+    const passageEnd = pronunciation && !isHifdh ? chapter.count : to;
     const currentMushafPage = pageForVerse(chapter.id, ayah) || 1;
     const pageSurahs = (() => {
         const keys = PAGE_MANIFEST[currentMushafPage]?.verseKeys ?? [];
@@ -434,11 +470,30 @@ function Recall({
         words,
         printedWordCount: printedCount,
         preset: 'strict',
-        trackOnly: isTrackOnly,
+        trackOnly: qlMode === 'track',
         nonStop: isExamMode,
+        recall: isHifdh ? {
+            heard(verse, first, last, printed) {
+                const key = chapter.id + ':' + verse;
+                const lo = printed ? recognitionRange(key, first)[0] : first;
+                const hi = printed ? recognitionRange(key, last)[1] : last;
+                setQlHeardWords(prev => {
+                    const updated = new Set(prev);
+                    for (let t = lo; t <= hi; t++) updated.add(verse + ':' + t);
+                    return updated.size === prev.size ? prev : updated;
+                });
+                sessionStats.recordWordProgress(chapter.id, verse, printedRecallWord(key, hi),
+                    printedRecallWord(key, lo), mushafWordCount(chapter.id, verse));
+            },
+            rewind(verse, word, printed) {
+                const first = printed ? recognitionRange(chapter.id + ':' + verse, word)[0] : word;
+                setQlHeardWords(prev => rewindRecall(prev, verse, first));
+                sessionStats.rewindReview(chapter.id, verse, printedRecallWord(chapter.id + ':' + verse, first));
+            },
+        } : undefined,
         timingRules: isTeacherMode || isExamMode ? tajwidRules : undefined,
         pageSurahs,
-        onSwitchSurah: (nextSurah, nextAyah) => {
+        onSwitchSurah: isHifdh ? undefined : (nextSurah, nextAyah) => {
             if (!qlMode) return;
             select(nextSurah, nextAyah, chapters[nextSurah - 1].count, qlMode, 1);
         },
@@ -464,18 +519,18 @@ function Recall({
                   },
               }
             : undefined,
-        omissions: isTeacherMode || isExamMode ? 'strict' : undefined,
+        omissions: interrupts || isExamMode ? 'strict' : undefined,
     });
 
     const pronunciationBusy = pronunciation && ['opening', 'listening', 'analyzing'].includes(pronunciationPractice.status);
     const startWord = recitationStart.ayah === ayah ? recitationStart.word : 1;
     const awaitingStart = pronunciation && ['idle', 'preparing', 'ready'].includes(pronunciationPractice.status);
     const partialFirstVerse = firstWordOfTake.current > 1 && startOfTake.current === ayah;
-    const finding = isTeacherMode ? pronunciationPractice.correction?.finding ?? pronunciationPractice.findings[findingIndex] : undefined;
+    const finding = interrupts ? pronunciationPractice.correction?.finding ?? pronunciationPractice.findings[findingIndex] : undefined;
 
     const pronunciationControls = usePronunciationControls({
         practice: pronunciationPractice,
-        enabled: isTeacherMode,
+        enabled: interrupts,
         finding,
         startWord,
         playModel: listenPronunciation,
@@ -491,11 +546,14 @@ function Recall({
     const hiddenExam = (phase === 'recite' && mode === 'oral') || (mode === 'link' && (prompt?.stage === 'waiting' || prompt?.stage === 'recording'));
     const keyAt = (word: number) => ayah + ':' + word;
     const cursor = evidence.position?.ayah === ayah ? evidence.position.word : 0;
-    const next = words.findIndex((_, i) => i >= cursor && !hints.has(keyAt(i + 1)) && !evidence.heard.has(keyAt(i + 1)) && !qlHeardWords.has(keyAt(i + 1)));
+    const hintStart = isHifdh ? recognitionRange(chapter.id + ':' + ayah, startWord)[0] - 1 : cursor;
+    const next = words.findIndex((_, i) => i >= hintStart && !hints.has(keyAt(i + 1)) && !evidence.heard.has(keyAt(i + 1)) && !qlHeardWords.has(keyAt(i + 1)));
+    const fallbackReview = mode === 'reveal' && (!pronunciation || isHifdh) && !pronunciationPractice.available;
     const issues =
-        mode === 'follow' || edition.level === 'off'
+        mode === 'follow' || (edition.level === 'off' && !fallbackReview)
             ? []
-            : Object.entries(evidence.issues).filter(([id]) => !dismissed.has(id) && profile.alerts.includes(evidence.issues[id].label));
+            : Object.entries(evidence.issues).filter(([id, issue]) => !issue.tentative && !dismissed.has(id) &&
+                ((fallbackReview && isRecallGap(issue.label)) || (edition.level !== 'off' && profile.alerts.includes(issue.label))));
 
     const [firstFindingToken, lastFindingToken] = pronunciationPractice.matchesPrint
         ? recognitionRange(chapter.id + ':' + ayah, voicePosition)
@@ -547,6 +605,13 @@ function Recall({
 
     useEffect(() => {
         if (!autoStartTeacherRef.current || !qlMode) return;
+        if (qlMode === 'hifdh' && !pronunciationPractice.available && words.length) {
+            autoStartTeacherRef.current = false;
+            setQlMode(null);
+            sessionStats.beginSession('hifdh', chapter.id, ayah);
+            beginVoice(ayah, to, startWord > 1 ? recognitionRange(chapter.id + ':' + ayah, startWord)[0] : undefined);
+            return;
+        }
         if (pronunciationPractice.status === 'idle' && pronunciationPractice.available) {
             void pronunciationPractice.prepare();
             return;
@@ -567,9 +632,9 @@ function Recall({
         hasActiveSession,
     } = sessionStats;
 
-    // Track read words & reveal masked words in Hifdh mode when QuranLab advances
+    // Masked recall records only the settled prefix, never the predictive cursor.
     useEffect(() => {
-        if (!pronunciation || !livePosition) return;
+        if (!pronunciation || isHifdh || !livePosition) return;
         recordWordProgress(
             chapter.id,
             livePosition.ayah,
@@ -577,29 +642,12 @@ function Recall({
             startWord,
             mushafWordCount(chapter.id, livePosition.ayah),
         );
-        if (qlMode === 'hifdh') {
-            setQlHeardWords(prev => {
-                const nextSet = new Set(prev);
-                let changed = false;
-                for (let w = 1; w <= livePosition.word; w++) {
-                    const [lo, hi] = recognitionRange(chapter.id + ':' + livePosition.ayah, w);
-                    for (let t = lo; t <= hi; t++) {
-                        const k = livePosition.ayah + ':' + t;
-                        if (!nextSet.has(k)) {
-                            nextSet.add(k);
-                            changed = true;
-                        }
-                    }
-                }
-                return changed ? nextSet : prev;
-            });
-        }
-    }, [pronunciation, livePosition?.ayah, livePosition?.word, chapter.id, qlMode, startWord, recordWordProgress]);
+    }, [pronunciation, livePosition?.ayah, livePosition?.word, chapter.id, isHifdh, startWord, recordWordProgress]);
 
     // Record mistakes when strict correction triggers
     useEffect(() => {
         const activeFinding = pronunciationPractice.correction?.finding;
-        if (!isTeacherMode || !activeFinding) return;
+        if (!interrupts || !activeFinding) return;
         const [firstTok, lastTok] = pronunciationPractice.matchesPrint
             ? recognitionRange(chapter.id + ':' + ayah, activeFinding.word)
             : [activeFinding.word, activeFinding.word];
@@ -611,17 +659,17 @@ function Recall({
             wordCount: printedCount,
             userClipUrl: pronunciationPractice.correction?.clipUrl,
         });
-    }, [isTeacherMode, pronunciationPractice.correction?.finding, pronunciationPractice.correction?.clipUrl, pronunciationPractice.matchesPrint, chapter.id, ayah, words, printedCount, recordMistake]);
+    }, [interrupts, pronunciationPractice.correction?.finding, pronunciationPractice.correction?.clipUrl, pronunciationPractice.matchesPrint, chapter.id, ayah, words, printedCount, recordMistake]);
 
     // Mark word as corrected when user succeeds in repeating it
     useEffect(() => {
         const accepted = pronunciationPractice.acceptedWord;
-        if (!isTeacherMode || !accepted) return;
+        if (!interrupts || !accepted) return;
         const printedPos = pronunciationPractice.matchesPrint
             ? accepted.word
             : printedRecallWord(chapter.id + ':' + accepted.verse, accepted.word);
         markWordCorrected(chapter.id, accepted.verse, printedPos);
-    }, [isTeacherMode, pronunciationPractice.acceptedWord, pronunciationPractice.matchesPrint, chapter.id, markWordCorrected]);
+    }, [interrupts, pronunciationPractice.acceptedWord, pronunciationPractice.matchesPrint, chapter.id, markWordCorrected]);
 
     // Auto-show summary when full passage completes in QuranLab mode
     useEffect(() => {
@@ -629,6 +677,7 @@ function Recall({
         if (hasActiveSession()) {
             finalizeSession();
         }
+        void pronunciationPractice.cancel();
         setQlMode(null);
         setShowTeacherIntro(false);
     }, [pronunciation, pronunciationPractice.passageComplete, hasActiveSession, finalizeSession]);
@@ -663,6 +712,7 @@ function Recall({
     async function finish() {
         if (settling.current) return;
         settling.current = true;
+        finalReviewEvidence.current = emptyEvidence();
         stopExcerpts();
         await voice.finish();
         if (alive.current) setPhase('review');
@@ -712,7 +762,8 @@ function Recall({
             startOfTake.current = start;
             firstWordOfTake.current = word ?? 1;
             handledIssue.current.clear();
-            setEvidence(emptyEvidence());
+            const retrying = fallbackReview && pendingRepair.current === start + ':' + word;
+            setEvidence(prev => retrying ? { ...emptyEvidence(), heard: prev.heard } : emptyEvidence());
             setUnconfirmed(new Set());
             setConfirmed(new Set());
             setDismissed(new Set());
@@ -723,7 +774,7 @@ function Recall({
             start,
             end,
             retain,
-            edition.level,
+            fallbackReview && edition.level === 'normal' ? 'strict' : edition.level,
             word,
             append,
             guided
@@ -744,6 +795,7 @@ function Recall({
     function closePronunciation(finalize = false) {
         autoStartTeacherRef.current = false;
         webCoachDirector.stop();
+        webCoachDirector.setSubtitle('');
         void pronunciationPractice.cancel();
         stopExcerpts();
         if (finalize) {
@@ -814,10 +866,10 @@ function Recall({
         const lexicalMatch = w.kind === 'word' && s === chapter.id && cur?.ayah === a && cur.word >= firstToken && cur.word <= lastToken;
         const followsVoice = w.kind === 'word' && s === chapter.id && a === livePosition?.ayah && w.position === livePosition.word;
         const recalled = (mode === 'reveal' || qlMode === 'hifdh' || follow) && heard;
-        const memoryMask = ((mode === 'memory' || mode === 'reveal') && phase === 'recite' || qlMode === 'hifdh') && !peek && !recalled;
+        const memoryMask = (((mode === 'memory' || mode === 'reveal') && phase === 'recite') || isHifdh || (fallbackReview && !!repair)) && !peek && !recalled;
         const inWordLoop = w.kind === 'word' && isWordInsideLoopSelection(wordLoop, s, a, w.position);
         return {
-            masked: chosen && (hiddenExam || memoryMask),
+            masked: chosen && (hiddenExam || (memoryMask && !(isHifdh && finding && pronunciationMatch))),
             current: inWordLoop || (pronunciation ? !finding && (livePosition ? followsVoice : pronunciationMatch) : chosen && lexicalMatch),
             reciting: pronunciation ? followsVoice : voice.status === 'listening' && chosen && lexicalMatch,
             playing: w.kind === 'word' && (w.key === narration.activeWord || w.key === loopActiveWordKey),
@@ -898,7 +950,7 @@ function Recall({
             setPhase('ready');
             setRecitationStart({ ayah: a, word: 1 });
         }
-        select(s, a, end ?? chapters[s - 1].count, qlMode === 'teacher' ? 'teacher' : mode);
+        select(s, a, end ?? chapters[s - 1].count, qlMode ?? mode);
     }
 
     const titles: Record<Panel, string> = {
@@ -922,14 +974,67 @@ function Recall({
 
     const level = edition.level;
     const handledIssue = useRef(new Set<string>());
+    const pendingGap = fallbackReview ? pendingRecallGap(evidence) : undefined;
+    // Tilawa sometimes confirms an omission only while the microphone drains.
+    // Never score a provisional prompt as a confirmed mistake.
     useEffect(() => {
-        if (phase !== 'recite' || voice.status !== 'listening' || profile.feedback !== 'live' || ['follow', 'solo', 'duo', 'link', 'oral'].includes(mode) || level === 'off') return;
-        const latest = Object.entries(evidence.issues).find(([id, v]) => !handledIssue.current.has(id) && profile.alerts.includes(v.label));
+        if (!fallbackReview) return;
+        for (const {key, label, tentative} of Object.values(evidence.issues)) {
+            if (tentative || !isRecallGap(label)) continue;
+            const [a, t] = key.split(':').map(Number);
+            const w = printedRecallWord(chapter.id + ':' + a, t);
+            recordMistake(chapter.id, a, w, verses[a - 1][t - 1],
+                { kind: 'word', word: w, label }, { wordCount: mushafWordCount(chapter.id, a) });
+        }
+    }, [evidence.issues, chapter.id, fallbackReview, recordMistake, verses]);
+
+    async function pauseReviewAt(key: string) {
+        const request = promptRequest.current;
+        setRepair(key);
+        await finish();
+        if (!alive.current || request !== promptRequest.current) return;
+        rewindToGap(key);
+    }
+
+    function rewindToGap(key: string) {
+        const [a, t] = key.split(':').map(Number);
+        setAyah(a);
+        sessionStats.rewindReview(chapter.id, a, printedRecallWord(chapter.id + ':' + a, t));
+        setEvidence(old => ({ ...old, position: null, heard: rewindRecall(old.heard, a, t) }));
+    }
+
+    // Let a self-correction or a retraction cancel the prompt. The timer
+    // depends on the issue, not on the continually changing cursor.
+    useEffect(() => {
+        if (phase !== 'recite' || voice.status !== 'listening') return;
+        if (unverifiedRepair && fallbackReview) {
+            setUnverifiedRepair(null);
+            void pauseReviewAt(unverifiedRepair);
+            return;
+        }
+        if (!pendingGap) return;
+        const [id, issue] = pendingGap;
+        if (handledIssue.current.has(id)) return;
+        const timer = window.setTimeout(() => {
+            if (settling.current || handledIssue.current.has(id)) return;
+            handledIssue.current.add(id);
+            void pauseReviewAt(issue.key);
+        }, 400);
+        return () => window.clearTimeout(timer);
+    }, [phase, voice.status, pendingGap?.[0], pendingGap?.[1].key, unverifiedRepair, fallbackReview]);
+    useEffect(() => {
+        if (phase !== 'recite' || voice.status !== 'listening' || ['follow', 'solo', 'duo', 'link', 'oral'].includes(mode)) return;
+        const latest = issues.find(([id, v]) => !handledIssue.current.has(id) &&
+            (profile.feedback === 'live' || (fallbackReview && isRecallGap(v.label))));
         if (!latest) return;
         handledIssue.current.add(latest[0]);
-        setRepair(latest[1].key);
-        void finish();
-    }, [phase, voice.status, evidence.issues, profile.feedback, profile.alerts, mode, level]);
+        if (fallbackReview && isRecallGap(latest[1].label)) {
+            void pauseReviewAt(latest[1].key);
+        } else {
+            setRepair(latest[1].key);
+            void finish();
+        }
+    }, [phase, voice.status, evidence.issues, profile.feedback, profile.alerts, mode, level, fallbackReview]);
 
     // Launch one of the 5 floating glassmorphism modes
     function selectFloatingMode(id: RecitationModeId) {
@@ -938,6 +1043,8 @@ function Recall({
         setRepair(null);
         sessionStats.clearSummary();
         handledIssue.current.clear();
+        pendingRepair.current = null;
+        setUnverifiedRepair(null);
         promptRequest.current++;
         setPrompt(null);
 
@@ -1025,20 +1132,17 @@ function Recall({
         if (id === 'hifdh') {
             setMode('reveal');
             setShowTeacherIntro(false);
-            sessionStats.beginSession('hifdh', chapter.id, ayah);
+            setQlMode('hifdh');
+            setPhase('recite');
+            autoStartTeacherRef.current = true;
+            setLaunchNonce(n => n + 1);
             if (pronunciationPractice.available) {
-                setQlMode('hifdh');
-                setPhase('recite');
-                autoStartTeacherRef.current = true;
-                setLaunchNonce(n => n + 1);
+                sessionStats.beginSession('hifdh', chapter.id, ayah);
                 if (!pronunciationPractice.ready) {
                     void pronunciationPractice.prepare();
                 } else if (pronunciationPractice.status === 'error') {
                     void pronunciationPractice.cancel();
                 }
-            } else {
-                setQlMode(null);
-                beginVoice(ayah, chapter.count);
             }
         }
     }
@@ -1062,6 +1166,7 @@ function Recall({
     }
 
     async function finishReview(automatic = false) {
+        if (settling.current) return;
         if (voice.status === 'loading') {
             voice.cancel();
             setPhase('ready');
@@ -1071,6 +1176,14 @@ function Recall({
         const request = promptRequest.current;
         await finish();
         if (!alive.current || request !== promptRequest.current) return;
+        if (automatic && fallbackReview) {
+            const gap = Object.values(finalReviewEvidence.current.issues).find(issue => !issue.tentative && isRecallGap(issue.label));
+            if (gap) {
+                setRepair(gap.key);
+                rewindToGap(gap.key);
+                return;
+            }
+        }
         if (prompt?.stage === 'recording') {
             if (!confirmedEnd.current) setUnconfirmed(previous => new Set([...previous, prompt.target]));
             const nextModel = nextRecallPrompt(prompt.kind, prompt.target, to);
@@ -1088,10 +1201,10 @@ function Recall({
     const finishCourse = useRef(finishReview);
     finishCourse.current = finishReview;
     useEffect(() => {
-        if (!(reachedEnd || answered) || voice.status !== 'listening' || !['solo', 'duo', 'follow', 'link', 'reveal', 'oral'].includes(mode)) return;
+        if (pendingGap || !(reachedEnd || answered) || voice.status !== 'listening' || !['solo', 'duo', 'follow', 'link', 'reveal', 'oral'].includes(mode)) return;
         const timer = setTimeout(() => void finishCourse.current(true), answered ? 0 : 550);
         return () => clearTimeout(timer);
-    }, [reachedEnd, answered, voice.status, mode]);
+    }, [reachedEnd, answered, voice.status, mode, pendingGap?.[0]]);
     useEffect(() => {
         if (voice.status === 'idle' && voice.error && prompt?.stage === 'recording') {
             setPhase('ready');
@@ -1129,7 +1242,7 @@ function Recall({
         void listen(() => [oneVerse(ayah)], 'Fin du verset', preferences);
     }
 
-    function listenPronunciation(targetFinding?: PracticeFinding, _scope: CoachExample = 'word', isRetry = false, unclear = false) {
+    function listenPronunciation(targetFinding?: PracticeFinding, _scope: CoachExample = 'word', isRetry = false, unclear = false, attempt?: number, clipUrl?: string) {
         if (!targetFinding) return listen(() => [oneVerse(ayah)]);
         const verseKey = chapter.id + ':' + ayah;
         const target = pronunciationPractice.matchesPrint ? targetFinding.word : printedRecallWord(verseKey, targetFinding.word);
@@ -1139,9 +1252,11 @@ function Recall({
             : [target, target];
         const wordText = words.slice(Math.max(0, firstW - 1), lastW).join(' ') || words[target - 1] || '';
         stopExcerpts();
-        if (_scope === 'compare') {
-            const clip = pronunciationPractice.correction?.clipUrl;
+        if (_scope === 'compare' || _scope === 'learner' || _scope === 'reference') {
+            const clip = clipUrl ?? pronunciationPractice.correction?.clipUrl;
             const reference = quranWordAudioUrl(verseKey, target);
+            if (_scope === 'learner') return clip ? webCoachDirector.previewWord(clip, true) : Promise.resolve(false);
+            if (_scope === 'reference') return reference ? webCoachDirector.previewWord(reference, false) : Promise.resolve(false);
             return clip && reference ? webCoachDirector.compareWord(clip, reference) : Promise.resolve(false);
         }
         return webCoachDirector.guideCorrection({
@@ -1152,7 +1267,9 @@ function Recall({
             wordText,
             lang,
             isRetry,
+            attempt: attempt ?? pronunciationPractice.correction?.attempt ?? (isRetry ? 1 : 0),
             unclear,
+            userClipUrl: clipUrl ?? pronunciationPractice.correction?.clipUrl,
             speakExplanation: coachStyle === 'sheikh',
         });
     }
@@ -1230,10 +1347,10 @@ function Recall({
     );
 
     const practiceStatus = pronunciationPractice.status;
-    const correctionActive = isTeacherMode && !!pronunciationPractice.correction;
+    const correctionActive = interrupts && !!pronunciationPractice.correction;
     const recording = running || (pronunciation && (practiceStatus === 'listening' || practiceStatus === 'opening' || practiceStatus === 'analyzing'));
     const justValidated =
-        isTeacherMode && practiceStatus === 'listening' && !correctionActive && !!pronunciationPractice.acceptedWord && !pronunciationPractice.matchedWord;
+        interrupts && practiceStatus === 'listening' && !correctionActive && !!pronunciationPractice.acceptedWord && !pronunciationPractice.matchedWord;
     const correction = pronunciationPractice.correction;
 
     const turnPhase: CorrectionTurnPhase =
@@ -1295,6 +1412,11 @@ function Recall({
     // Build live 2–3 word snippet for the emerald green bottom bar
     const activeWordIdx = livePosition ? livePosition.word : cursor;
     const recentArabicSnippet = (() => {
+        if (isHifdh) {
+            if (justValidated) return copy.correction.wordVerified;
+            const heard = words.filter((_, i) => qlHeardWords.has(keyAt(i + 1)));
+            return heard.slice(-3).join(' ');
+        }
         if (activeWordIdx > 0 && words.length > 0) {
             const endIdx = Math.min(words.length, activeWordIdx);
             const startIdx = Math.max(0, endIdx - 3);
@@ -1394,9 +1516,9 @@ function Recall({
     );
 
     const showingSheikhStage = coachStyle === 'sheikh' && pronunciation && (recording || showingCorrection) && !panel && !showingSummary;
-    const sheikhFindingWord = finding
-        ? words.slice(Math.max(0, firstFindingToken - 1), lastFindingToken).join(' ')
-        : '';
+    const teacherPortrait = showingSheikhStage
+        ? <WebSheikhStage lang={lang} onChangeLang={setLang} showSubtitle={!showingCorrection && !isHifdh} />
+        : null;
 
     const glassOverlay = (
         <>
@@ -1428,8 +1550,14 @@ function Recall({
                 />
             )}
 
-            {showingCorrection && finding && coachStyle !== 'sheikh' && (
+            {showingCorrection && finding && (
                 <CoachCorrectionSheet
+                    key={chapter.id + ':' + ayah + ':' + printedVoicePosition}
+                    wordKey={chapter.id + ':' + ayah + ':' + printedVoicePosition}
+                    attempt={correction?.attempt ?? 0}
+                    teacher={isPlainLayout ? null : teacherPortrait}
+                    onStop={stopActiveSession}
+                    onLearner={() => void pronunciationControls.replay('learner')}
                     lang={lang}
                     dir={dir}
                     copy={copy}
@@ -1442,7 +1570,7 @@ function Recall({
                     uncertain={pronunciationPractice.correction?.prompt === 'unclear'}
                     userClipUrl={pronunciationPractice.correction?.clipUrl}
                     onCompare={() => void pronunciationControls.replay('compare')}
-                    onReplay={() => void pronunciationControls.replay()}
+                    onReplay={() => void pronunciationControls.replay('reference')}
                     onRetry={beginFromDock}
                     onSkip={handleSkipCorrection}
                 />
@@ -1494,6 +1622,7 @@ function Recall({
             data-seal={edition.seal}
             data-curve={edition.curve}
             data-ql-active={recording || undefined}
+            data-hifdh-review={isHifdh || undefined}
         >
             <audio
                 ref={narration.audio}
@@ -1576,20 +1705,10 @@ function Recall({
                                 }}
                                 aria-label="Revenir à l'ancienne version de mémorisation"
                                 title="Revenir à l'ancienne version (Studio Hifdh)"
-                                style={{
-                                    height: 32,
-                                    padding: '0 10px',
-                                    borderRadius: 999,
-                                    border: '1px solid rgba(107, 79, 36, 0.25)',
-                                    background: 'rgba(107, 79, 36, 0.10)',
-                                    color: 'inherit',
-                                    fontSize: 11.5,
-                                    fontWeight: 700,
-                                    whiteSpace: 'nowrap',
-                                    cursor: 'pointer',
-                                }}
+                                className="ql-top-icon ql-classic-switch"
                             >
-                                Ancienne version
+                                <History size={19} aria-hidden="true" />
+                                <span>Ancienne version</span>
                             </button>
                             <button
                                 type="button"
@@ -1602,34 +1721,19 @@ function Recall({
                         </div>
                     </header>
 
-                    {/* Virtual Sheikh Stage (with live lip-sync, spoken FR/EN/AR explanations & compact correction bar!) */}
-                    {showingSheikhStage && (
-                        <WebSheikhStage
-                            lang={lang}
-                            onChangeLang={setLang}
-                            finding={showingCorrection ? finding : null}
-                            wordText={sheikhFindingWord}
-                            uncertainText={pronunciationPractice.correction?.prompt === 'unclear' ? copy.correction.promptRepeatClearer : undefined}
-                            userClipUrl={pronunciationPractice.correction?.clipUrl}
-                            canRetry={turnPhase === 'retry' || turnPhase === 'silent'}
-                            onCompare={() => void pronunciationControls.replay('compare')}
-                            onReplay={() => void pronunciationControls.replay()}
-                            onRetry={beginFromDock}
-                            onSkip={handleSkipCorrection}
-                        />
-                    )}
+                    {isPlainLayout && teacherPortrait}
 
                     {/* Full-bleed interactive Mushaf */}
                     <RecallBook
                         surah={chapter.id}
                         ayah={visibleAyah}
-                        busy={running || (pronunciationBusy && (pronunciationPractice.matchedWord || !!finding || pronunciationPractice.status !== 'listening')) || !!prompt}
+                        busy={running || correctionActive || (pronunciationBusy && (pronunciationPractice.matchedWord || !!finding || pronunciationPractice.status !== 'listening')) || !!prompt}
                         state={wordState}
                         layout={layout}
                         onSpread={setSpread}
                         onHint={hint}
                         onReviewHold={word => {
-                            if (!isTeacherMode) return false;
+                            if (!interrupts) return false;
                             const [surah, verse] = word.verseKey.split(':').map(Number);
                             const item = sessionStats.lastReviewableMistake(surah, verse, word.position);
                             if (!item) return false;
@@ -1650,13 +1754,14 @@ function Recall({
                         activeWord={loopActiveWordKey ?? narration.activeWord}
                         practiceVerse={pronunciation ? chapter.id + ':' + visibleAyah : chapter.id + ':' + ayah}
                         practiceWord={awaitingStart ? startWord : livePosition?.word ?? printedVoicePosition}
-                        autoZoom={showingSheikhStage ? 1.58 : undefined}
+                        autoZoom={showingSheikhStage && isPlainLayout ? 1.58 : undefined}
                     />
                 </PupitreTop>
 
                 <PupitreBottom aria-label={copy.openModes}>
                     <div className="memory-dock-anchor ql-dock-anchor">
                         {/* Obsidian Encre & Nuit overlays (Teacher Intro / Strict Correction / Session Summary) */}
+                        {!isPlainLayout && !showingCorrection && teacherPortrait}
                         {glassOverlay}
 
                         {/* Floating 5-mode popover in plain mode (closed / flat single or double page) */}
@@ -1673,7 +1778,7 @@ function Recall({
                         )}
 
                         {/* Active listening pill OR idle capsule bar (navigation strip in desk/book) */}
-                        {showingActiveBar || (showingSheikhStage && showingCorrection) ? (
+                        {showingActiveBar ? (
                             <ActiveRecitationBar
                                 lang={lang}
                                 dir={dir}
@@ -2290,7 +2395,7 @@ function Recall({
                         ayah={Number(repair.split(':')[0])}
                         position={Number(repair.split(':')[1])}
                         verses={verses}
-                        observation={issues.find(([, issue]) => issue.key === repair)?.[1].label}
+                        observation={issues.find(([, issue]) => issue.key === repair)?.[1].label ?? (fallbackReview ? 'Mot mal entendu' : undefined)}
                         beforeStart={stopExcerpts}
                         onClose={() => {
                             stopExcerpts();
@@ -2308,17 +2413,23 @@ function Recall({
                     <button
                         type="button"
                         className="memory-cta"
+                        disabled={running}
                         onClick={() => {
-                            const a = Number(repair.split(':')[0]);
+                            const [a, token] = repair.split(':').map(Number);
                             stopExcerpts();
                             setRepair(null);
                             setPanel(null);
                             setAyah(a);
+                            if (fallbackReview) {
+                                pendingRepair.current = repair;
+                                beginVoice(a, to, token);
+                                return;
+                            }
                             setPhase('recite');
                             void voice.start(chapter.id, a, to, retain, level);
                         }}
                     >
-                        {copy.teacherIntro.startNow}
+                        {fallbackReview ? copy.summary.practiceAgain : copy.teacherIntro.startNow}
                     </button>
                 </MemorySheet>
             )}

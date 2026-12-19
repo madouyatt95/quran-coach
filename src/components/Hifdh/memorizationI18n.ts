@@ -132,6 +132,7 @@ export interface MemoryCopy {
         gemination: string;
         qalqalah: string;
         word_omitted: string;
+        word_incomplete: string;
     };
 
     // Session summary sheet
@@ -318,7 +319,8 @@ export const MEMORY_COPY: Record<MemoryLang, MemoryCopy> = {
             madd: 'Durée du Madd',
             gemination: 'Chadda peu audible',
             qalqalah: 'Qalqala non prononcée',
-            word_omitted: 'Mot omis ou incomplet',
+            word_omitted: 'Mot oublié',
+            word_incomplete: 'Mot à vérifier',
         },
 
         summary: {
@@ -509,7 +511,8 @@ export const MEMORY_COPY: Record<MemoryLang, MemoryCopy> = {
             madd: 'Madd length',
             gemination: 'Light Shaddah',
             qalqalah: 'Missed Qalqalah',
-            word_omitted: 'Omitted or incomplete word',
+            word_omitted: 'Omitted word',
+            word_incomplete: 'Check this word',
         },
 
         summary: {
@@ -700,7 +703,8 @@ export const MEMORY_COPY: Record<MemoryLang, MemoryCopy> = {
             madd: 'مقدار المدّ',
             gemination: 'تشديد ضعيف',
             qalqalah: 'القلقلة — لم يُنطق',
-            word_omitted: 'كلمة ناقصة أو متجاوزة',
+            word_omitted: 'كلمة متروكة',
+            word_incomplete: 'راجع هذه الكلمة',
         },
 
         summary: {
@@ -811,7 +815,7 @@ export const MEMORY_COPY: Record<MemoryLang, MemoryCopy> = {
 
 export function localizedFindingLabel(finding: PracticeFinding, lang: MemoryLang): string {
     const labels = MEMORY_COPY[lang].errorLabels;
-    if (finding.kind === 'word') return labels.word_omitted;
+    if (finding.kind === 'word') return finding.incomplete ? labels.word_incomplete : labels.word_omitted;
     return labels[finding.check] ?? labels.vowel_sub;
 }
 

@@ -290,6 +290,11 @@ html[data-native-corner-status="true"] .memory-bar {
   min-width: 1.8em;
   border-radius: 7px;
 }
+/* The hidden glyph already reserves its exact width. Keep the line breaks
+   stable as the learner reveals short words. */
+.ql-mushaf-shell[data-hifdh-review] .iq-word.iq-word-reflow.iq-word-masked {
+  min-width: 0;
+}
 .iq-reflow-footer {
   position: sticky;
   bottom: 0;
@@ -1339,6 +1344,24 @@ body:has(.memory-reader .pupitre-root:not([data-pupitre-layout="plain"])) .memor
 
 .ql-topbar .ql-top-icon[data-colors="true"] {
   color: var(--ql-green-bright);
+}
+
+.ql-classic-switch span { display: none; }
+@media (min-width: 480px) {
+  .ql-topbar .ql-classic-switch {
+    width: auto;
+    padding-inline: 10px;
+    font-size: .75rem;
+    font-weight: 700;
+    border-radius: 999px;
+    border: 1px solid #ffffff24;
+  }
+  .ql-classic-switch span { display: inline; }
+  .ql-classic-switch svg { display: none; }
+}
+@media (max-width: 380px) {
+  .ql-topbar-group { gap: 2px; }
+  .memory-bar.ql-topbar { gap: 2px; padding-inline: 6px; }
 }
 
 .ql-progress-badge {
@@ -3702,3 +3725,64 @@ body:has(.ql-mushaf-shell) .memory-sheet .pupitre-personal-layout input[type="ra
     animation: none;
   }
 }
+
+/* Momentary correction card. The desk layout keeps every action below the fold. */
+.ql-mushaf-shell .ql-glass-sheet.ql-correction-sheet {
+  gap: 10px;
+  padding: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ql-correction-sheet .ql-correction-head { gap: 8px; }
+.ql-correction-sheet .ql-correction-title { flex: 1; }
+.ql-correction-sheet .ql-correction-title h2 { font-size: .96rem; }
+.ql-correction-sheet .ql-diag-ayah { color: #bbc6cd; }
+.ql-correction-sheet .ql-correction-replay-btn { flex: none; width: 42px; height: 42px; }
+.ql-lens-body, .ql-lens-audio, .ql-word-lens {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ql-lens-body { flex-wrap: wrap; }
+.ql-word-lens {
+  flex: 1 1 112px;
+  justify-content: center;
+  color: #f9f4e9;
+  border: 1px solid #49545d;
+  border-radius: 16px;
+  min-height: 74px;
+  padding: 8px;
+  max-width: 100%;
+  background: #242d33;
+  cursor: pointer;
+}
+.ql-word-lens strong { font: 500 clamp(1.95rem, 7vw, 2.5rem)/1.6 "Memory Hafs", serif; }
+.ql-word-lens svg { flex: none; }
+.ql-word-lens[aria-expanded="true"] svg { transform: rotate(180deg); }
+.ql-lens-note { min-width: 0; flex: 2 1 150px; }
+.ql-lens-note p { line-height: 1.35; }
+.ql-lens-note .ql-diag-subtitle { color: #edf2f2; font-size: .94rem; }
+.ql-lens-tip, .ql-gloss { font-size: .83rem; margin: 4px 0 0; color: #a4ead8; }
+.ql-gloss { color: #c9c4b8; font-style: italic; }
+.ql-correction-sheet .ql-context-strip { justify-content: safe center; }
+.ql-correction-sheet .ql-context-word { cursor: auto; }
+.ql-correction-sheet .ql-context-word:active { transform: none; }
+.ql-lens-audio { gap: 6px; flex-wrap: wrap; }
+.ql-lens-audio button {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: #232d34;
+  color: #f6f0e5;
+  border: 1px solid #42505b;
+  border-radius: 12px;
+  padding: 5px;
+  font: 600 .8rem/1.2 var(--font-ui, system-ui);
+  min-height: 44px;
+  cursor: pointer;
+}
+.ql-lens-audio button:disabled { opacity: .58; }
+.ql-lens-audio button:enabled:active { background: #285143; }
+.ql-lens-audio button:last-child { background: transparent; color: #cad3db; }
+.ql-correction-sheet .ql-correction-prompt { font-size: .85rem; text-align: center; }

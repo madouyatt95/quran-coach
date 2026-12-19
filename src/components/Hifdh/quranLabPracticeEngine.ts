@@ -1,4 +1,5 @@
 import { RecentCoachAudio } from './recentCoachAudio';
+import type { observeOmissions } from './tilawaOmissions';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import type { TajweedDecoded, TajweedHeads } from '@quran-lab/tajweedformer';
 import type { QuranLabWorkerInput } from '../../lib/quranLabPracticeWorker';
@@ -20,7 +21,8 @@ export type VoiceModel = {
     calibration: unknown;
     reference: (surah: number, ayah: number) => Promise<VoiceReference | null>;
     listen: (onChunk: (chunk: PronunciationChunk) => void, onEvent: (event: VoiceEvent) => void,
-        signal: AbortSignal, silenceMs: number, shared?: boolean, timed?: boolean, lightweight?: boolean, captureAudio?: boolean) => Promise<VoiceTake>;
+        signal: AbortSignal, silenceMs: number, shared?: boolean, timed?: boolean, lightweight?: boolean,
+        captureAudio?: boolean, omissions?: ReturnType<typeof observeOmissions>) => Promise<VoiceTake>;
     extractClip?: (fromMs: number, toMs: number) => Promise<string | null>;
 };
 type VoiceClient = {
@@ -188,7 +190,7 @@ async function connectWeb(): Promise<VoiceClient> {
                     await model.reference.fetch();
                     return model.reference.units(surah,ayah);
                 },
-                listen:async(onChunk,onEvent,signal,silenceMs,shared,timed,lightweight,captureAudio)=>{
+                listen:async(onChunk,onEvent,signal,silenceMs,shared,timed,lightweight,captureAudio,omissions)=>{
                     signal.throwIfAborted();
                     const options: NonNullable<Parameters<typeof model.listen>[0]> = {context,heads:lightweight ? ['log_probs','conf'] : sessionHeads,endOnSilenceMs:silenceMs,
                         onChunk:chunk=>onChunk({sounds:readSounds(chunk.decoded),settled:chunk.decoded.settled,
@@ -206,6 +208,7 @@ async function connectWeb(): Promise<VoiceClient> {
                     const close = () => {
                         if (closed) return;
                         closed = true;
+                        omissions?.stop();
                         mic?.close();
                         signal.removeEventListener('abort', close);
                         document.removeEventListener('visibilitychange', hidden);
@@ -235,6 +238,7 @@ async function connectWeb(): Promise<VoiceClient> {
                                 if (closed || signal.aborted) break;
                                 audio.append(samples, mic.sampleRate);
                                 session.push(samples);
+                                omissions?.push(samples, mic.sampleRate);
                             }
                         })().catch(() => { if (!signal.aborted) interrupt(); });
                     }

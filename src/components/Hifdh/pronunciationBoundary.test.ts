@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { nextVerseBoundary, omittedBeforeNextVerse } from './pronunciationBoundary';
+import { nextVerseBoundary, omittedBeforeNextVerse, omittedFinalWordAtTransition } from './pronunciationBoundary';
 import { pronunciationReference } from './pronunciationFeedback';
 
 const first = pronunciationReference([21, 33, 24, 1, 27, 33, 28, 31, 1, 24, 34, 27, 33, 1, 2, 31, 7, 31, 9], 1);
@@ -174,4 +174,22 @@ it('waits for the continuation when a repeated opening sounds like an error on t
     expect(omittedBeforeNextVerse(ikhlas,following,shortOpening,true)).toBe(false);
     expect(omittedBeforeNextVerse(ikhlas,following,hear([...prefix,24,27,15,25,9]),true)).toBe(true);
     expect(omittedBeforeNextVerse(ikhlas,following,hear([...prefix,28,7,9]),true,undefined,2)).toBe(false);
+});
+
+it('detects skipping a 5-consonant final word like الْعَالَمِينَ in Al-Fatiha 1:2 before 1:3', () => {
+    const fatiha2 = pronunciationReference([2, 7, 25, 9, 1, 24, 24, 27, 1, 11, 3, 1, 24, 19, 24, 25, 26], 1);
+    const fatiha3 = pronunciationReference([2, 11, 7, 25, 26, 1, 11, 7, 25], 1);
+    const skipped = hear([...fatiha2.phonemes.slice(0, 9), ...fatiha3.phonemes.slice(0, 6)]);
+    expect(omittedBeforeNextVerse(fatiha2, fatiha3, skipped, true)).toBe(true);
+    const intact = hear([...fatiha2.phonemes, ...fatiha3.phonemes.slice(0, 6)]);
+    expect(omittedBeforeNextVerse(fatiha2, fatiha3, intact, true)).toBe(false);
+});
+
+it('catches omitted final word at verse transition even with 0.80 human mic confidence', () => {
+    const baqara2 = pronunciationReference([10, 24, 23, 1, 24, 23, 4, 3, 1, 24, 11, 29, 3, 1, 21, 27, 1, 27, 9, 26, 1, 24, 25, 4, 22, 26], 1);
+    const baqara3 = pronunciationReference([2, 24, 10, 26, 1, 29, 2, 25, 26, 26], 1);
+    const soft = (ids: number[]) => ids.map((id, i) => ({ id, firstMs: i * 80, lastMs: i * 80 + 45, confidence: 0.80 }));
+    const baqara2LastIdx = baqara2.positions.indexOf(baqara2.wordCount);
+    expect(omittedFinalWordAtTransition(baqara2, baqara3, soft(baqara2.phonemes.slice(0, baqara2LastIdx)), soft(baqara3.phonemes.slice(0, 5)), true)).toBe(true);
+    expect(omittedFinalWordAtTransition(baqara2, baqara3, soft(baqara2.phonemes), soft(baqara3.phonemes.slice(0, 5)), true)).toBe(false);
 });

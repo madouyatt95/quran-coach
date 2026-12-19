@@ -43,6 +43,15 @@ export function loadInteractivePage(page:PageNumber):Promise<InteractivePage> {
     }).catch(error=>{pages.delete(page);throw error;});
     pages.set(page,pending);trimPages();return pending;
 }
+/** Resolve an optional word gloss from already-loaded pages. A coaching
+ * decision must never initiate an external request or hold up the mic. */
+export async function cachedMushafWord(key: string) {
+    for (const [page, data] of pages) {
+        if (!Object.values(PAGE_MANIFEST[page].lines).some(line => line.includes(key))) continue;
+        return (await data.catch(() => null))?.words.find(word => word.key === key && word.kind === 'word');
+    }
+}
+
 function pageFontSamples(words:InteractivePage['words']):FontPaintSample[] {
     return words.filter(word=>word.kind==='word').map(word=>({glyph:word.glyph,hasTajweedColor:word.rules.length>0}));
 }

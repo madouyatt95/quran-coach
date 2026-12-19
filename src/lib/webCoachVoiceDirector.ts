@@ -139,13 +139,13 @@ export function detailedFindingExplanation(finding: PracticeFinding, wordText: s
     }
     if (finding.kind === 'letter') {
         const exp = finding.targetGlyph || finding.letter || finding.target;
-        const obs = finding.observedGlyph || finding.observed;
+        const obs = finding.observedGlyph;
         if (finding.check === 'cons_del') {
             if (lang === 'en') return `Missing letter « ${exp} » in ${wordText}.`;
             if (lang === 'ar') return `حرف ناقص « ${exp} » في ${wordText}.`;
             return `Lettre « ${exp} » manquante dans ${wordText}.`;
         }
-        if (obs && exp && obs !== exp) {
+        if (obs && finding.targetGlyph && obs !== exp) {
             if (lang === 'en') return `Letter error: heard « ${obs} » instead of « ${exp} ».`;
             if (lang === 'ar') return `خطأ في الحرف: قرأت « ${obs} » بدل « ${exp} ».`;
             return `Lettre incorrecte : tu as lu « ${obs} » au lieu de « ${exp} ».`;
@@ -156,7 +156,7 @@ export function detailedFindingExplanation(finding: PracticeFinding, wordText: s
     }
     if (finding.kind === 'haraka') {
         const exp = finding.targetGlyph || finding.target;
-        const obs = finding.observedGlyph || finding.observed;
+        const obs = finding.observedGlyph;
         if (finding.check === 'vowel_ins') {
             if (lang === 'en') return 'Connect the consonants without adding a vowel.';
             if (lang === 'ar') return 'صِل الحرفين من غير إضافة حركة.';
@@ -174,7 +174,7 @@ export function detailedFindingExplanation(finding: PracticeFinding, wordText: s
             if (lang === 'ar') return `حركة ناقصة « ${exp} » — أتمّها بوضوح.`;
             return `Voyelle manquante (${exp}) — marque bien la haraka.`;
         }
-        if (obs && exp && obs !== exp) {
+        if (obs && finding.targetGlyph && obs !== exp) {
             if (lang === 'en') return `Vowel error: heard « ${obs} » instead of « ${exp} ».`;
             if (lang === 'ar') return `خطأ في الحركة: قرأت « ${obs} » بدل « ${exp} ».`;
             return `Voyelle incorrecte : tu as lu « ${obs} » au lieu de « ${exp} ».`;
@@ -293,6 +293,13 @@ class WebCoachVoiceDirector {
 
     private cancelPlayback?: () => void;
 
+    /** Preview playback is always routed through the same audio element as
+     * automatic corrections. Never animate the teacher for the learner's take. */
+    async previewWord(url: string, learner: boolean): Promise<boolean> {
+        this.stop();
+        return this.playAudioUrl(url, this.runId, !learner);
+    }
+
     stop() {
         this.cancelPlayback?.();
         this.runId += 1;
@@ -312,7 +319,7 @@ class WebCoachVoiceDirector {
         this.emit({ speaking: false, mouthOpenness: 0 });
     }
 
-    private playAudioUrl(url: string, myRun: number, animateMouth: boolean): Promise<boolean> {
+    private playAudioUrl(url: string, myRun: number, animateMouth: boolean, rate = 1.0): Promise<boolean> {
         return new Promise(resolve => {
             if (myRun !== this.runId) {
                 resolve(false);
@@ -326,6 +333,7 @@ class WebCoachVoiceDirector {
                 el.muted = false;
                 el.volume = 1;
                 el.src = url;
+                el.playbackRate = Math.max(0.5, Math.min(1.5, rate));
                 el.currentTime = 0;
             } catch {
                 // ignore seek errors before metadata
@@ -400,10 +408,10 @@ class WebCoachVoiceDirector {
     }
 
     /**
-     * Full Virtual Sheikh correction turn:
-     * 1. Speaks the exact explanation of WHAT went wrong (or retry prompt) with live lip-sync,
-     * 2. Systematically plays the reciter pronunciation of the target word (with automatic verse fallback!),
-     * 3. Never leaves the user without hearing the correct pronunciation!
+     * Full Virtual Sheikh correction turn with 3-tier pedagogical escalation:
+     * - Attempt 0: exact Makhraj/Tajwid explanation (FR/AR/EN) + model word at 1.0×
+     * - Attempt 1: concise retry cue + Auto-A/B (user's voice → 280ms → slowed model 0.78×)
+     * - Attempt 2+: slow the same target further. Never speak its neighbour.
      */
     async guideCorrection({
         finding,
@@ -413,7 +421,9 @@ class WebCoachVoiceDirector {
         wordText,
         lang,
         isRetry,
+        attempt,
         unclear,
+        userClipUrl,
         speakExplanation,
     }: {
         finding: PracticeFinding;
@@ -423,32 +433,56 @@ class WebCoachVoiceDirector {
         wordText: string;
         lang: MemoryLang;
         isRetry: boolean;
+        attempt?: number;
         unclear?: boolean;
+        userClipUrl?: string;
         speakExplanation: boolean;
     }): Promise<boolean> {
         this.stop();
         const myRun = this.runId;
-        const cue = lang === 'fr' && speakExplanation ? frenchGuidance(finding, isRetry, unclear) : undefined;
+        const effectiveAttempt = attempt ?? (isRetry ? 1 : 0);
+        const cue = lang === 'fr' && speakExplanation ? frenchGuidance(finding, isRetry || effectiveAttempt > 0, unclear) : undefined;
         const explanation = cue?.text ?? (unclear
             ? {fr:'Redis le mot en entier.',en:'Say the whole word again.',ar:'أعد الكلمة كاملة.'}[lang]
             : detailedFindingExplanation(finding, wordText, lang));
         this.emit({ subtitle: explanation });
 
-        // 1. Sheikh explains clearly what went wrong (in FR / EN / AR)
+        // 1. Sheikh explains clearly what went wrong (in FR / AR / EN)
         if (speakExplanation) {
             const clipKey: CoachClipKey = isRetry || unclear ? 'retry' : clipKeyForFinding(finding);
             const maxVar = CLIP_VARIANTS[clipKey] ?? 1;
             const pick = 1 + Math.floor(Math.random() * maxVar);
             const file = cue?.file ?? `${clipKey}_${pick}`;
-            await this.playAudioUrl(`/coach-audio/${lang}/${file}.m4a`, myRun, true);
+            await this.playAudioUrl(`/coach-audio/${lang}/${file}.m4a`, myRun, true, 1.0);
             if (myRun !== this.runId) return false;
             await new Promise(r => window.setTimeout(r, 140));
             if (myRun !== this.runId) return false;
         }
 
-        // A missing word recording must never turn a correction into a full verse.
-        const wordUrl = quranWordAudioUrl(surah + ':' + ayah, wordPosition);
-        return wordUrl ? this.playAudioUrl(wordUrl, myRun, speakExplanation) : false;
+        const verseKey = surah + ':' + ayah;
+        const wordUrl = quranWordAudioUrl(verseKey, wordPosition);
+        if (!wordUrl) return false;
+
+        // Tier 2 (Attempt 1): Auto-A/B ("Ta voix" → 280ms → Slowed model 0.78×)
+        if (effectiveAttempt === 1 && !unclear && finding.kind !== 'word' && userClipUrl) {
+            this.emit({
+                subtitle: lang === 'ar'
+                    ? 'استمع للفرق: صوتك ثم القارئ ببطء…'
+                    : lang === 'en'
+                        ? 'Listen to the difference: your voice, then slow model…'
+                        : 'Écoute la différence : ta voix, puis le modèle ralenti…',
+            });
+            await this.playAudioUrl(userClipUrl, myRun, false, 1.0);
+            if (myRun !== this.runId) return false;
+            await new Promise(r => window.setTimeout(r, 280));
+            if (myRun !== this.runId) return false;
+            return this.playAudioUrl(wordUrl, myRun, speakExplanation, 0.78);
+        }
+
+        // A fresh word is checked after each model. Do not feed a
+        // neighbouring word into a one-word exercise or escalate on noise.
+        const rate = unclear ? 1 : effectiveAttempt >= 2 ? 0.68 : effectiveAttempt === 1 ? 0.78 : 1;
+        return this.playAudioUrl(wordUrl, myRun, speakExplanation, rate);
     }
 
     async compareWord(clipUrl: string, wordUrl: string): Promise<boolean> {

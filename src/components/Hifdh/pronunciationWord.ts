@@ -63,6 +63,27 @@ export function changedVowelOnRepeat(sites: PronunciationSite[], sounds: HeardSo
         experimental:false, expected:site.id, heard:observed.id, fromMs:observed.firstMs, toMs:observed.lastMs };
 }
 
+/** On a new isolated attempt, name a different consonant only if the
+ * reference aligns uniquely, all other sounds match, and both heads agree. */
+export function changedLetterOnRepeat(sites: PronunciationSite[], sounds: HeardSound[], previous: QuranLabFinding | { kind: 'word' },
+    corroborates: (expected: number, heard: HeardSound) => boolean): QuranLabFinding | undefined {
+    if (!['word','letter','haraka'].includes(previous.kind)) return;
+    const spoken = sounds.filter(sound => sound.id >= 2 && sound.id <= 37);
+    if (spoken.length < 3 || spoken.length !== sites.length || spoken.some(s => (s.confidence ?? 0) < .8)) return;
+    const differing = sites.filter((site,i) => spoken[i].id !== site.id);
+    if (differing.length !== 1) return;
+    const target = differing[0], heard = spoken[sites.indexOf(target)];
+    if (!consonant(target.id) || !consonant(heard.id) || !corroborates(target.id, heard)) return;
+    // Never infer the substitution of another letter from a retry where the
+    // original fault was not itself distinctly audible.
+    if (previous.kind !== 'word' && previous.unit !== target.unit) {
+        const old = sites.findIndex(s => s.unit === previous.unit);
+        if ((spoken[old]?.confidence ?? 0) < .90) return;
+    }
+    return { kind:'letter', check:'cons_sub', experimental:false, unit:target.unit, word:target.word,
+        expected:target.id, heard:heard.id, fromMs:heard.firstMs, toMs:heard.lastMs };
+}
+
 export function startsWithJoinedArticle(units: readonly number[], text: string) {
     return units.length > 0 && units[0] !== 2 && text.startsWith('ٱل');
 }
@@ -72,7 +93,7 @@ export function wordPractice(sites: ReturnType<typeof pronunciationSites>, findi
     const word = sites.filter(site => site.word === finding.word);
     if (!word.length) return null;
     const focus = finding.kind === 'word' ? -1 : word.findIndex(site => site.unit === finding.unit
-        && (site.id === finding.expected || (finding.expected === undefined && ['madd','qalqalah','gemination','vowel_ins'].includes(finding.check))));
+        && (site.id === finding.expected || (finding.expected === undefined && ['madd','qalqalah','gemination','ghunnah','tafkhim','tarqiq','vowel_ins'].includes(finding.check))));
     if (finding.kind !== 'word' && focus < 0) return null;
     const units = word.map(site => site.id);
     const forms: WordForm[] = [{ units, focus }];
@@ -158,6 +179,16 @@ export function wordPractice(sites: ReturnType<typeof pronunciationSites>, findi
 export function matchRepeatedWord(practice: WordPractice, sounds: readonly HeardSound[], bar: number, final = false,
     wordConfirmed = false): WordResult {
     const decoded = sounds.flatMap((sound, index) => sound.id !== bar && sound.id !== 0 ? [{ sound, index }] : []);
+    // A disconnected utterance before an isolated omission retry is
+    // harmless only if the entire canonical word follows a genuine pause.
+    const word = practice.forms[0];
+    if (final && word && word.focus < 0 && word.units.length >= 2 && consonant(word.units[0]) && decoded.length > word.units.length) {
+        const at = decoded.length - word.units.length;
+        if (decoded[at].sound.firstMs - decoded[at - 1].sound.lastMs >= 420
+            && word.units.every((id, i) => decoded[at+i].sound.id === id && (decoded[at+i].sound.confidence ?? 0) >= 0.94)) {
+            return { status: 'matched', first: decoded[at].index, consumed: decoded[decoded.length-1].index + 1 };
+        }
+    }
     const [onset, start] = decoded;
     // The microphone can capture a detached glottal onset before the corrected word.
     // Ignore it only when the word starts after a pause on its expected consonant.
@@ -218,8 +249,10 @@ export function matchRepeatedWord(practice: WordPractice, sounds: readonly Heard
             const targetFocus = focus >= prefix ? focus - prefix : -1;
             const focusUnit = targetFocus >= 0 ? targetUnits[targetFocus] : -1;
             if (focusUnit >= 0) {
-                const focusHit = heard.find(({ sound }) => sound.id === focusUnit && confident(sound, .70));
-                if (!focusHit) continue;
+                // An identical vowel elsewhere in this word cannot validate
+                // the one under correction, even when the decoder hesitated.
+                const focusHit = heard[targetFocus]?.sound;
+                if (!focusHit || focusHit.id !== focusUnit || !confident(focusHit, .70)) continue;
             }
             // Reject if any substituted sound was heard with high confidence (>= 0.80) — that's a real mistake, not mic noise!
             const hasConfidentWrong = heard.some(({ sound }, idx) => {
@@ -231,7 +264,7 @@ export function matchRepeatedWord(practice: WordPractice, sounds: readonly Heard
             const consDist = phoneDistance(targetCons, actualConsIds);
             const fullDist = phoneDistance(targetUnits, heardIds);
             if (consDist === 0 && fullDist <= 1) {
-                const focusSound = focusUnit >= 0 ? heard.find(({ sound }) => sound.id === focusUnit)?.sound : undefined;
+                const focusSound = focusUnit >= 0 ? heard[targetFocus].sound : undefined;
                 const first = heard[0].index;
                 const consumed = heard[heard.length - 1].index + 1;
                 return focusUnit < 0

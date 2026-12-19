@@ -18,7 +18,11 @@ export function omittedBeforeNextVerse(current: Reference, next: Reference, soun
     if (lastWord < 2 && !(lastWord === 0 && afterRepeat && next.phonemes.length >= 5)) return false;
 
     const heard = sounds.filter(sound => sound.id >= 2 && sound.id <= 29);
-    const openings = openingsFor(next,nextStartsWithWasl,5);
+    const prefix = current.phonemes.slice(0, lastWord);
+    const ending = current.phonemes.slice(lastWord);
+    const openLen = ending.length >= 5 ? Math.min(next.phonemes.length, 6) : 5;
+    const openings = openingsFor(next, nextStartsWithWasl, openLen);
+    if (openLen > 5) openings.push(...openingsFor(next, nextStartsWithWasl, 5));
     if (afterRepeat?.repeatsAtVerseStart) {
         // The streaming decoder can merge the onset when the verified word is
         // repeated by the next verse. Keep at least one consonant of that word
@@ -29,18 +33,88 @@ export function omittedBeforeNextVerse(current: Reference, next: Reference, soun
             if (suffix.length === 4) openings.push(suffix);
         }
     }
-    const prefix = current.phonemes.slice(0, lastWord);
-    const ending = current.phonemes.slice(lastWord);
     if (!prefix.every((id, i) => heard[i]?.id === id && (heard[i].confidence ?? 0) >= .9)) return false;
     return openings.some(start => {
         const intact = [...ending, ...start];
+        const diffs = start.filter((id, i) => id !== intact[i]).length;
         // Require an unambiguous change to the next verse, including beyond a shared first sound.
-        if (ending.length >= start.length || start.filter((id, i) => id !== intact[i]).length < 2) return false;
+        // Long final words (5+ consonants, e.g. الْعَالَمِينَ / يَعْلَمُونَ) are allowed when
+        // the next verse opening spans into word 2 OR diverges on >= 3 consonants.
+        const longLastWordOk = start.length >= 5 && (
+            (next.positions[start.length - 1] ?? 0) >= 2 || diffs >= 3
+        );
+        if ((ending.length >= start.length && !longLastWordOk) || diffs < 2) return false;
         const available = Math.min(start.length, heard.length - lastWord);
         if (available < (minimumOpeningSounds ?? start.length)) return false;
         const heardOpening = start.slice(0, available);
         if (minimumOpeningSounds !== undefined && heardOpening.filter((id, i) => id !== intact[i]).length < 2) return false;
         return heardOpening.every((id, i) => heard[lastWord+i]?.id === id && (heard[lastWord+i].confidence ?? 0) >= .9);
+    });
+}
+
+function lcsLen(a: readonly number[], b: readonly number[]): number {
+    const dp = new Array<number>(b.length + 1).fill(0);
+    for (let i = 1; i <= a.length; i++) {
+        let prev = 0;
+        for (let j = 1; j <= b.length; j++) {
+            const tmp = dp[j];
+            dp[j] = a[i - 1] === b[j - 1] ? prev + 1 : Math.max(dp[j], dp[j - 1]);
+            prev = tmp;
+        }
+    }
+    return dp[b.length];
+}
+
+/**
+ * Trailing-word omission when transitioning from verse N -> N+1:
+ * resilient to earlier mid-verse glitches and realistic human mic confidences (0.72-0.88).
+ */
+export function omittedFinalWordAtTransition(
+    current: Reference,
+    next: Reference,
+    completedSounds: readonly HeardSound[],
+    nextSounds: readonly HeardSound[],
+    nextStartsWithWasl: boolean,
+): boolean {
+    if (current.vowelsOnly || next.vowelsOnly || current.wordCount < 2) return false;
+    const lastWordIdx = current.positions.indexOf(current.wordCount);
+    if (lastWordIdx < 3) return false;
+    const ending = current.phonemes.slice(lastWordIdx);
+    if (ending.length < 2) return false;
+    const comp = completedSounds.filter(s => s.id >= 2 && s.id <= 29);
+    const nxt = nextSounds.filter(s => s.id >= 2 && s.id <= 29);
+    if (comp.length < 3 || nxt.length < 3) return false;
+    if (comp.length >= current.phonemes.length - Math.max(1, ending.length - 2)) return false;
+
+    const leftLen = Math.min(3, lastWordIdx);
+    const leftAnchor = current.phonemes.slice(lastWordIdx - leftLen, lastWordIdx);
+    const tailSlice = comp.slice(-leftLen);
+    const leftMatches = tailSlice.every((s, i) => s.id === leftAnchor[i] && (s.confidence ?? 0) >= 0.70);
+    const leftAvg = tailSlice.reduce((acc, s) => acc + (s.confidence ?? 0), 0) / leftLen;
+    if (!leftMatches || leftAvg < 0.78) return false;
+    if (ending.length >= 2 && comp.length >= ending.length) {
+        const tailEnd = comp.slice(-ending.length).map(s => s.id);
+        if (lcsLen(tailEnd, ending) >= Math.max(2, ending.length - 1)) return false;
+    }
+
+    const openLen = Math.min(4, next.phonemes.length);
+    if (openLen < 3) return false;
+    const openings: number[][] = [next.phonemes.slice(0, openLen)];
+    if (nextStartsWithWasl) {
+        if (next.phonemes[0] === 2 && next.phonemes.length > openLen) {
+            openings.push(next.phonemes.slice(1, openLen + 1));
+        } else if (next.phonemes[0] !== 2) {
+            openings.push([2, ...next.phonemes.slice(0, openLen - 1)]);
+        }
+    }
+    return openings.some(open => {
+        if (nxt.length < open.length) return false;
+        const intact = [...ending, ...open];
+        const diffs = open.filter((id, i) => id !== intact[i]).length;
+        if (diffs < 2) return false;
+        const ok = open.every((id, i) => nxt[i].id === id && (nxt[i].confidence ?? 0) >= 0.70);
+        const avg = open.reduce((acc, _, i) => acc + (nxt[i].confidence ?? 0), 0) / open.length;
+        return ok && avg >= 0.78;
     });
 }
 

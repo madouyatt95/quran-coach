@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { confirmsOmittedWord, createLivePronunciation, createPronunciationAcoustics, createPronunciationFrameWindow, liveVowelWindows, liveWordOmission, pronunciationOnset, pronunciationSites, remainingPronunciation, slicePronunciationHead, strictMultiWordOmission, type PronunciationChunk } from './pronunciationLive';
+import { confirmsOmittedWord, createLivePronunciation, createPronunciationAcoustics, createPronunciationFrameWindow, liveVowelWindows, liveWordOmission, omittedTrailingWordAtSilence, pronunciationOnset, pronunciationSites, remainingPronunciation, slicePronunciationHead, strictMultiWordOmission, wordOmission, type PronunciationChunk } from './pronunciationLive';
 import { pronunciationReference } from './pronunciationFeedback';
+import { noisyOpeningGap } from './pronunciationLive';
 
 const units=[2,32,26,31,1,24,31,10,35,26,31,1,23,31,21,31,11,36];
 const sites=pronunciationSites(units,1);
@@ -12,6 +13,84 @@ const makeChunk=(heard: number[],settled: number,early=heard): PronunciationChun
 });
 
 describe('phonetic coaching while a take is open',()=>{
+    it('recognises a unique vocalized join after speech preceding a short verse', () => {
+        const noise = [23,13,25,35,15,31,24,29,23,31,26,14,36];
+        const ikhlas = pronunciationReference([22,33,24,1,27,33,28,31,1,24,34,27,33,1,2,31,7,31,9],1);
+        const prefix = [...noise,22,24,27,33,28,31], tail = [2,31,7,31,9];
+        const take = (ids:number[]) => makeChunk(ids, ids.length).sounds;
+        expect(wordOmission(ikhlas,take([...prefix,...tail]))).toEqual({word:3,incomplete:false});
+        expect(noisyOpeningGap(ikhlas,take([...prefix,24,34,27,33,...tail]))).toBeUndefined();
+        const reference = pronunciationReference([2,32,29,34,23,31,1,26,31,19,3,33,9,33,1,28,31,2,32,29,34,23,31,1,26,31,13,4,31,19,35,26],1);
+        const clipped = take([...noise,2,32,29,34,27,33,28,31,2,32,29,34,23,31,26,31,13,4,31,19,35,26]);
+        expect(noisyOpeningGap(reference,clipped)).toBeUndefined();
+        expect(noisyOpeningGap(reference,clipped,2)).toBe(2);
+        expect(noisyOpeningGap(reference,clipped,3)).toBeUndefined();
+    });
+    it('keeps the disputed consonant after recovering a joined article', () => {
+        const ref = pronunciationReference([2,31,24,31,10,35,1,8,31,24,31,22,31,1,24,25,31,28,4,31],1);
+        const noise = [21,31,4,32,14,11,32,24,25,34,3,31,35];
+        const audio = makeChunk([...noise,24,31,10,35,8,31,24,31,21,31,24,25,31,28,4,31],29).sounds;
+        expect(pronunciationOnset(ref,audio,audio.length,true)).toBe(noise.length);
+        expect(pronunciationOnset(ref,audio,audio.length,false)).toBe(0);
+    });
+    it('recovers the clipped opening after room noise before reporting a short particle', () => {
+        const ref = pronunciationReference([10,34,24,32,23,31,1,24,23,32,4,34,3,33,1,24,34,1,11,31,29,3,31,1,21,35,27,32],1);
+        const noisy = [24,32,25,34,23,34,26,29,13,4,24,34,24,32,23,31,24,23,32,4,34,3,33];
+        const tail = [11,31,29,3,31,21,35,27,32];
+        const gap = (ids: number[]) => wordOmission(ref, makeChunk(ids, ids.length).sounds);
+        expect(gap([...noisy,...tail])).toEqual({word:3,incomplete:false});
+        expect(gap([...noisy,24,34,...tail])).toBeUndefined();
+        expect(gap([...noisy,34,...tail])).toBeUndefined();
+        expect(gap([...noisy,...tail.slice(0,4)])).toBeUndefined();
+    });
+    it('requires acoustic support to prefer a better anchored letter over a disputed onset', () => {
+        const verse = pronunciationSites([2,31,24,31,10,35,1,8,31,24,31,22,31,1,24,25,31,28,4,31,1,28,31,24,7,31,29,34,4,31],1);
+        const disputed = [24,31,10,35,28,31,24,31,21,31,24,25,31,28,4,31,28,31];
+        const firstOnly = [...disputed];
+        firstOnly[8] = 22;
+        const check = (early:number[]) => createLivePronunciation(verse)(makeChunk(disputed, disputed.length, early));
+        expect(check(disputed)).toMatchObject({word:2, expected:22, heard:21});
+        expect(check(firstOnly)).toMatchObject({word:2, expected:8, heard:28});
+    });
+    it('needs both vocalized anchors to catch a skipped short particle after an earlier decoder merge', () => {
+        const ref = pronunciationReference([10,34,24,32,23,31,1,24,23,32,4,34,3,33,1,24,34,1,11,31,29,3,31,1,21,35,27,32],1);
+        const first = [10,34,24,32,23,31,21,32,4,34,3,33], tail = [11,31,29,3,31,21,35,27,32];
+        const take = makeChunk([...first,...tail],21).sounds;
+        expect(wordOmission(ref,take)).toEqual({word:3,incomplete:false});
+        expect(wordOmission(ref,makeChunk([...first,24,34,...tail],23).sounds)).toBeUndefined();
+        take[9].confidence = .6;
+        expect(wordOmission(ref,take)).toBeUndefined();
+    });
+    it('distinguishes a clipped article at a verse boundary from a skipped first word', () => {
+        const ref = pronunciationReference([2,31,24,31,10,35,1,8,31,24,31,22,31,1,13,31,3,19,31],1);
+        const next = [8,31,24,31,22,31,13,31,3,19,31];
+        expect(wordOmission(ref, makeChunk([31,10,35,...next],14).sounds)).toBeUndefined();
+        expect(wordOmission(ref, makeChunk(next,11).sounds)).toEqual({word:1, incomplete:false});
+    });
+    it('needs both words as evidence when the microphone clips two joins after a repair', () => {
+        const ref = pronunciationReference([24,25,31,28,4,31,1,28,31,24,7,31,29,34,4,31,1,24,32,29,31,3,24,33,28,31,23,33,25], 1);
+        const sample = makeChunk([22,33,24,7,31,29,34,4,31,29,3,33,28,31,23], 15).sounds;
+        const options = { afterRepair: true };
+        expect(wordOmission(ref, sample, options)).toEqual({ word: 1, incomplete: false });
+        expect(wordOmission(ref, sample.slice(0,-1), options)).toBeUndefined();
+        expect(wordOmission(ref, sample.map((s,i) => i === 10 ? {...s, confidence: 0.6} : s), options)).toBeUndefined();
+        expect(wordOmission(ref, makeChunk(ref.phonemes, ref.phonemes.length).sounds, options)).toBeUndefined();
+    });
+    it('requires a strong continuation and no evidence of the missing word after a noisy repair', () => {
+        const ref = pronunciationReference([24,25,31,28,4,31,1,28,31,24,7,31,29,34,4,31,1,24,32,29,31,3,24,33,28,31,23,33,25], 1);
+        const restart = [23,33,24,17,31,24,7,31,29,34,4,31,24,32,29,31,3,24,33,28];
+        const sample = makeChunk(restart, restart.length).sounds;
+        const options = { afterRepair: true };
+        expect(wordOmission(ref, sample, options)).toEqual({ word: 1, incomplete: false });
+        expect(wordOmission(ref, sample.slice(0,-3), options)).toBeUndefined();
+        expect(wordOmission(ref, sample.map((s,i) => i === 16 ? {...s, confidence: 0.6} : s), options)).toBeUndefined();
+        const check = (prefix: number[]) => {
+            const ids = [...prefix, ...restart.slice(5)];
+            return wordOmission(ref, makeChunk(ids, ids.length).sounds, options);
+        };
+        expect(check([23,24,25,28,4])).toBeUndefined();
+        expect(check([23,25,28])).toEqual({ word: 1, incomplete: true });
+    });
     it('can check an internal vowel in Al-Mulk as soon as the consonants around it are settled', () => {
         const opening=[2,31,24,31,10,35,1,8,31,24,31,22,31,1,24,25,31,28,4,31];
         const altered=[2,31,24,31,10,35,8,33,24,32,22];
@@ -403,5 +482,29 @@ describe('strictMultiWordOmission (Maître Coranique)', () => {
         // Without Basmala, offset stays 0
         const direct = verse1.map((id, i) => ({ id, firstMs: i * 120, lastMs: i * 120 + 80, confidence: 0.95 }));
         expect(pronunciationOnset(alAsr1, direct, direct.length, true)).toBe(0);
+    });
+
+    it('detects skipping word 1 of a 2-word verse (Al-Fatiha 1:3) and trailing-word silence omission (Al-Qadr 97:5)', () => {
+        const fatiha3 = pronunciationReference([2, 11, 7, 25, 26, 1, 11, 7, 25], 1);
+        expect(wordOmission(fatiha3, makeChunk([11, 7, 25], 3).sounds)).toEqual({ word: 1, incomplete: false });
+        expect(wordOmission(fatiha3, makeChunk(fatiha3.phonemes, fatiha3.phonemes.length).sounds)).toBeUndefined();
+
+        const qadr5 = pronunciationReference([13, 24, 25, 1, 27, 29, 1, 7, 4, 1, 25, 17, 24, 19, 1, 24, 21, 6, 11], 1);
+        expect(omittedTrailingWordAtSilence(qadr5, makeChunk(qadr5.phonemes.slice(0, 11), 11).sounds)).toBe(5);
+        expect(omittedTrailingWordAtSilence(qadr5, makeChunk(qadr5.phonemes, qadr5.phonemes.length).sounds)).toBeUndefined();
+        expect(omittedTrailingWordAtSilence(qadr5, makeChunk(qadr5.phonemes.slice(0, 7), 7).sounds)).toBeUndefined();
+    });
+
+    it('detects mid-verse word omission under long-verse drift and realistic 0.80 mic confidence (Pass 3)', () => {
+        const baqara3 = pronunciationReference([
+            2, 24, 10, 26, 1, 29, 2, 25, 26, 26, 1, 3, 24, 20, 29, 3, 1, 28, 29, 22, 25, 26, 1, 15, 24, 4, 1, 28, 25, 25, 1, 11, 12, 22, 26, 27, 25,
+        ], 1);
+        const toSounds = (ids: number[]) => ids.map((id, i) => ({
+            id, firstMs: i * 80, lastMs: i * 80 + 45, confidence: 0.80,
+        }));
+        const driftedSkip = toSounds([24, 10, 26, 29, 25, 26, 26, 3, 24, 20, 29, 3, 28, 29, 22, 25, 26, 28, 25, 25, 11, 12, 22, 26, 27, 25]);
+        expect(strictMultiWordOmission(baqara3, driftedSkip)).toEqual({ word: 5, incomplete: false });
+        const driftedIntact = toSounds([24, 10, 26, 29, 25, 26, 26, 3, 24, 20, 29, 3, 28, 29, 22, 25, 26, 15, 24, 4, 28, 25, 25, 11, 12, 22, 26, 27, 25]);
+        expect(strictMultiWordOmission(baqara3, driftedIntact)).toBeUndefined();
     });
 });

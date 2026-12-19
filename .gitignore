@@ -32,6 +32,7 @@ supabase/.temp/
 # Verified model/runtime assets are prepared at build time
 public/tilawa/v1/
 public/tilawa/v2/
+public/tilawa/v5/
 
 # Local acoustic test fixtures (downloaded, not redistributed)
 scripts/fixtures/
