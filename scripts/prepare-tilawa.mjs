@@ -21,6 +21,25 @@ const assets = [
   ],
 ];
 const sha = (data) => createHash("sha256").update(data).digest("hex");
+// The original Zipformer release URLs have disappeared upstream. The PWA
+// serves the same pinned release, including its licence. Never substitute
+// another model or the HTML served by a missing route.
+async function downloadAsset(name, upstream, digest) {
+  const errors = [];
+  for (const url of [`https://www.quran-coach.fr/tilawa/v1/${name}`, upstream]) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(180000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = Buffer.from(await response.arrayBuffer());
+      if (sha(data) !== digest) throw new Error("integrity mismatch");
+      return data;
+    } catch (error) {
+      errors.push(`${new URL(url).hostname}: ${error.message}`);
+    }
+  }
+  throw new Error(`${name}: ${errors.join(", ")}`);
+}
+
 for (const [name, url, digest] of assets) {
   let bytes;
   try {
@@ -30,10 +49,7 @@ for (const [name, url, digest] of assets) {
   }
   if (!bytes || sha(bytes) !== digest) {
     console.log(`Downloading Tilawa ${name}…`);
-    const response = await fetch(url, { signal: AbortSignal.timeout(180000) });
-    if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
-    bytes = Buffer.from(await response.arrayBuffer());
-    if (sha(bytes) !== digest) throw new Error(`${name}: integrity mismatch`);
+    bytes = await downloadAsset(name, url, digest);
     await writeFile(path.join(dir, name), bytes);
   }
 }
